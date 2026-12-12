@@ -284,6 +284,24 @@ who knows them, a callback planned, and how many times they called before withou
 - **Figures**: Operations > KPIs > Incoming calls: answer rate, missed calls, how many were dealt with, and how fast
   they were called back; per agent, the calls that rang them, answered, missed and called back.
 
+### Facebook lead stages (Conversions API)
+
+Settings > Conversions API (Facebook) sends the CRM stage each Facebook lead reaches to Meta. This is Meta's
+"Conversions API for CRM" (Conversion Leads), so lead ads can optimize for leads who sign up, not just fill in the form.
+
+- **What is sent**: every `META_CAPI_SYNC_MINUTES`, the opportunities the CRM changed since the last run. Each stage a
+  lead reaches goes once, as an event named after the stage (`IN_TALK`, `ACTIVE`, `REJECTED`...). Events are matched
+  by the Meta lead ID stored on the contact (`META_CAPI_LEAD_ID_FIELD`, `metaid` in Twenty) plus the hashed phone
+  number. Contacts without a Meta lead ID are never sent. Changes made in the CRM itself count too, not only the desk's.
+- **Goal**: `META_CAPI_GOAL_STAGE` (Active by default). Pick the same stage to optimize for in Events Manager. A lead
+  that jumps past the goal also gets the goal event; `META_CAPI_LOST_STAGES` (Rejected) never counts as past it.
+- **Meta's limits**: events can be at most 7 days old. The first run sends the last 7 days, and after a longer outage
+  older changes are skipped.
+- **Setup**: in Events Manager, take the dataset ID and generate a Conversions API access token. Fill in
+  `META_CAPI_TEST_EVENT_CODE` from Test events, press *Send test event*, and check that it shows up there. Then empty
+  the code and turn on `META_CAPI_ENABLED`. What was sent is in the `meta_events` table and the panel under the
+  settings.
+
 ## Connecting another CRM or phone system
 
 The CRM and the phone system are adapters. The rest of the app (call desk, pipeline, KPIs, the UI's API) only calls
