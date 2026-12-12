@@ -95,4 +95,19 @@ export const settingsHelp: Record<string, string> = {
   SESSION_DAYS: "Durée d'une connexion, en jours.",
   ADMIN_USERNAME:
     "Ce compte est créé au démarrage s'il n'existe pas encore. Ajoutez-en d'autres avec : python -m call_analyzer user add <nom>",
+  META_CAPI_ENABLED:
+    "true = envoyer à Meta l'étape du CRM atteinte par chaque lead Facebook (En discussion, Compte créé, Actif, Rejeté…), pour qu'il apprenne quelles publicités à formulaire amènent des marchands qui s'inscrivent et en trouve d'autres. Toutes les quelques minutes, chaque étape une seule fois. Les leads sans identifiant de lead Meta ne sont jamais envoyés. Prend effet sans redémarrage.",
+  META_CAPI_DATASET_ID:
+    "Le jeu de données (pixel) qui reçoit les événements : Gestionnaire d'événements > Sources de données > l'ID du jeu de données. Configurez-le pour les leads (Paramètres > Prospects de conversion / CRM) pour que Meta utilise les étapes pour vos publicités à formulaire.",
+  META_CAPI_TOKEN:
+    "Jeton d'accès de l'API Conversions : Gestionnaire d'événements > le jeu de données > Paramètres > API Conversions > Générer un jeton d'accès.",
+  META_CAPI_GOAL_STAGE:
+    "L'étape qui fait un bon lead. Choisissez la même que l'étape à optimiser dans le Gestionnaire d'événements. Un lead qui la dépasse directement (par exemple vers une étape plus loin) reçoit aussi cet événement, pour que Meta le compte quand même.",
+  META_CAPI_LOST_STAGES: "Les étapes qui signifient que le lead est perdu, séparées par des virgules : jamais comptées comme au-delà de l'objectif.",
+  META_CAPI_LEAD_ID_FIELD:
+    "Le champ de contact qui contient l'identifiant de lead Meta (« l:1234567890123456 » ou juste les chiffres), rempli quand le lead arrive du formulaire Facebook.",
+  META_CAPI_TEST_EVENT_CODE:
+    "Gestionnaire d'événements > le jeu de données > Tester les événements affiche un code (ex. TEST12345). Tant qu'il est renseigné, les événements s'y affichent et ne comptent pas : remplissez-le pour vérifier, videz-le pour passer en réel.",
+  META_CAPI_SYNC_MINUTES: "Minutes entre deux envois.",
+  META_CAPI_API_VERSION: "Version de l'API Graph.",
 };

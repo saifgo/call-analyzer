@@ -10,6 +10,7 @@ import {
 } from "lucide-react";
 import * as React from "react";
 import { JobLog } from "@/components/job-log";
+import { MetaCapiPanel, MetaGoalSelect } from "@/components/meta-capi-panel";
 import { WhatsAppActions } from "@/components/whatsapp-actions";
 import { PageHeader } from "@/components/page-header";
 import { Badge } from "@/components/ui/badge";
@@ -91,6 +92,7 @@ const SECTION_LABELS: Record<string, TKey> = {
   Analysis: "settings.section.analysis",
   "Call desk": "settings.section.callDesk",
   CRM: "settings.section.crm",
+  "Conversions API (Facebook)": "settings.section.metaCapi",
   "CRM (Twenty)": "settings.section.crmTwenty",
   General: "settings.section.general",
   "GoVoice (VoIP manager)": "settings.section.govoice",
@@ -154,7 +156,7 @@ function ModelNote({
     </div>
   );
 }
-const BOOLEAN_KEYS = new Set(["GOVOICE_VERIFY_SSL", "AUTO_PROCESS", "SHARE_ON_LAN", "COOKIE_SECURE", "VOICE_ANALYSIS", "DESK_EARNED_BREAK"]);
+const BOOLEAN_KEYS = new Set(["GOVOICE_VERIFY_SSL", "AUTO_PROCESS", "SHARE_ON_LAN", "COOKIE_SECURE", "VOICE_ANALYSIS", "DESK_EARNED_BREAK", "META_CAPI_ENABLED"]);
 
 function SecretInput({ value, onChange, placeholder }: { value: string; onChange: (v: string) => void; placeholder?: string }) {
   const [shown, setShown] = React.useState(false);
@@ -182,6 +184,7 @@ function SettingControl({ field, value, onChange }: { field: SettingField; value
     const effective = (value || field.default).toLowerCase() === "true";
     return <Switch aria-label={field.key} checked={effective} onCheckedChange={(on) => onChange(on ? "true" : "false")} />;
   }
+  if (field.key === "META_CAPI_GOAL_STAGE") return <MetaGoalSelect onChange={onChange} value={value || field.default} />;
   const options = SELECT_OPTIONS[field.key];
   if (options) {
     const all = !value || options.includes(value) ? options : [value, ...options];
@@ -459,6 +462,12 @@ export function SettingsPage(): React.ReactElement {
                       </Field>
                     </React.Fragment>
                   ))}
+                {section === "Conversions API (Facebook)" && (
+                  <>
+                    <Separator className="my-4" />
+                    <MetaCapiPanel refreshKey={saving} />
+                  </>
+                )}
                 {section === "WhatsApp" && (
                   <>
                     <Separator className="my-4" />

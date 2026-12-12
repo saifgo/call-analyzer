@@ -113,6 +113,14 @@ class CrmAdapter:
     def get_opportunity(self, opportunity_id: str) -> Lead:
         raise NotImplementedError
 
+    def changed_opportunities(self, since: str, limit: int,
+                              after: str | None = None) -> tuple[list[Lead], str | None]:
+        """Up to `limit` opportunities changed at or after `since` (ISO 8601 UTC, like "2026-12-11T08:00:00.000Z"),
+        the least recently changed first, with their contact. The contact carries its custom fields in
+        contact["fields"] ({field name: value}). Paged like list_opportunities. For sending stage changes to other
+        systems (meta_capi.py); a CRM that can't tell what changed leaves this out."""
+        raise NotImplementedError
+
     def stages(self) -> list[Stage]:
         """The opportunity pipeline, in order. Should fall back to a sensible list rather than raise."""
         raise NotImplementedError

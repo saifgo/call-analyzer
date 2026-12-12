@@ -943,3 +943,32 @@ export type OpInsights = {
     summary: string | null;
   }[];
 };
+
+export type MetaCapiRun = {
+  at: string;
+  test: boolean;
+  read: number;
+  sent: number;
+  failed: number;
+  no_lead_id: number;
+  too_old: number;
+  already: number;
+  error: string | null;
+  seconds?: number;
+};
+
+export type MetaCapiStatus = {
+  configured: boolean;
+  enabled: boolean;
+  test_mode: boolean;
+  goal: string;
+  lead_id_field: string;
+  minutes: number;
+  stages: { value: string; label: string }[];
+  last_run: MetaCapiRun | null;
+  watermark: string | null;
+  sent_30d: Record<string, number>;
+  totals: { sent: number; failed: number; test: number };
+  failures: { opportunity_id: string; stage: string; error: string | null; sent_at: string }[];
+  running: boolean;
+};

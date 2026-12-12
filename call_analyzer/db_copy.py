@@ -109,6 +109,8 @@ def _sqlite(path: Path) -> sqlite3.Connection:
     if not path.is_file():
         raise CopyError(f"No SQLite database at {path}")
     conn = sqlite3.connect(f"{path.resolve().as_uri()}?mode=ro", uri=True)
+    # The SQLite app's index idx_op_phone_key is on number_key(phone): the integrity check can't read it without it.
+    conn.create_function("number_key", 1, db.number_key, deterministic=True)
     result = conn.execute("PRAGMA integrity_check").fetchone()[0]
     if result != "ok":
         raise CopyError(f"{path} failed SQLite's integrity check: {result}")
