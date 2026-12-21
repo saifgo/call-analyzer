@@ -822,7 +822,12 @@ export type WaAction = {
   position: number;
 };
 
-export type WaActions = { configured: boolean; actions: WaAction[]; sources: Record<string, string> };
+/** `via`: what messages go through (WHATSAPP_SEND_VIA). */
+export type WaVia = "whatsapp" | "chatwoot";
+export type WaActions = { configured: boolean; via: WaVia; actions: WaAction[]; sources: Record<string, string> };
+
+/** One of Chatwoot's WhatsApp inboxes. */
+export type WaInbox = { id: number; name: string; phone_number: string };
 
 export type WaMessage = {
   id: number;

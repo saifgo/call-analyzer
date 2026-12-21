@@ -41,6 +41,16 @@ export const settingsHelp: Record<string, string> = {
   CRM_BASE_URL: "تُربط المكالمات بجهات الاتصال في نظام إدارة العملاء التي لها رقم الهاتف نفسه (المكالمات > مكالمة > تبويب CRM).",
   CRM_API_KEY: "في Twenty: Settings > APIs & Webhooks > أنشئ مفتاح API. اتركه فارغًا لإيقاف تبويب CRM.",
   CRM_VERIFY_SSL: "اضبطه على false إذا كان نظام إدارة العملاء يستخدم شهادة موقّعة ذاتيًا.",
+  WHATSAPP_SEND_VIA:
+    "ما تمر عبره رسائل واتساب من مكتب المكالمات. chatwoot: صندوق واتساب في Chatwoot لديك، فتكون كل رسالة ورد العميل عليها في محادثة Chatwoot نفسها. whatsapp: مباشرة عبر WhatsApp Cloud API من Meta. تبقى الإجراءات السريعة أدناه كما هي عند التبديل، ما دام كلاهما يستخدم حساب WhatsApp Business نفسه.",
+  CHATWOOT_BASE_URL:
+    "عنوان Chatwoot لديك، مثل https://chat.example.com",
+  CHATWOOT_API_TOKEN:
+    "في Chatwoot: صورتك (أسفل اليسار) > إعدادات الملف الشخصي > رمز الوصول. تظهر الرسائل مرسلة من هذا المستخدم، ويجب أن يكون مديرًا أو وكيلًا في صندوق الوارد.",
+  CHATWOOT_ACCOUNT_ID:
+    "الرقم الذي يلي /accounts/ في عنوان Chatwoot، مثل 1 في https://chat.example.com/app/accounts/1/dashboard",
+  CHATWOOT_INBOX_ID:
+    "صندوق واتساب الذي تُرسل منه الرسائل. فارغ: صندوق واتساب الخاص بالحساب إن كان له واحد فقط.",
   WHATSAPP_TOKEN:
     "واجهة WhatsApp Cloud API، للإجراءات السريعة في مكتب المكالمات (قائمة الأسعار، طريقة الإيداع…: اضبطها أدناه بعد ملء هذه الحقول). من لوحة تطبيقات Meta > WhatsApp > API Setup. استخدم رمز وصول دائمًا لمستخدم نظام (Business Settings > System users) بصلاحيتي whatsapp_business_messaging وwhatsapp_business_management: الرمز المؤقت الظاهر في API Setup تنتهي صلاحيته بعد يوم.",
   WHATSAPP_PHONE_NUMBER_ID: "«معرّف رقم الهاتف» الذي تُرسل منه الرسائل (وليس رقم الهاتف نفسه).",

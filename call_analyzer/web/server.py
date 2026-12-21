@@ -37,7 +37,8 @@ mimetypes.add_type("text/javascript", ".js")
 mimetypes.add_type("application/wasm", ".wasm")
 ENV_EXAMPLE_PATH = ROOT / ".env.example"
 SECRET_KEYS = {"ANTHROPIC_API_KEY", "ELEVENLABS_API_KEY", "OPENAI_API_KEY", "CLAUDE_CODE_OAUTH_TOKEN",
-               "CURSOR_API_KEY", "ADMIN_PASSWORD", "WHATSAPP_TOKEN", "META_CAPI_TOKEN", "SECRET_KEY"}
+               "CURSOR_API_KEY", "ADMIN_PASSWORD", "WHATSAPP_TOKEN", "CHATWOOT_API_TOKEN", "META_CAPI_TOKEN",
+               "SECRET_KEY"}
 
 
 def _secret_keys() -> set[str]:

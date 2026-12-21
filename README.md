@@ -160,7 +160,10 @@ Opens http://127.0.0.1:8765 in your browser and asks you to sign in:
   the win rate per AI score band, which score card criteria the wins score higher on, the AI's own reading of the
   outcome next to the agent's, and the rated calls to listen to.
   **Quick actions** send the contact a WhatsApp message in one click while they're on the desk (the price list, how to
-  make a deposit, how to create an account…), through the WhatsApp Cloud API (Settings > WhatsApp). A business may
+  make a deposit, how to create an account…), through Chatwoot's WhatsApp inbox or straight through the WhatsApp Cloud
+  API (Settings > WhatsApp, `WHATSAPP_SEND_VIA`). Through Chatwoot, the message is written in the contact's Chatwoot
+  conversation (both are created if needed), where their answer arrives too; templates with a file, a title or a button
+  to fill need Chatwoot 4.5 or newer. A business may
   only write first with a template Meta approved, so each quick action is an approved template: pick it in Settings,
   say what fills its variables (the contact's name, the agent's name or a fixed text) and, for a template that sends
   a document/image/video, the public link to the file. What was sent is listed in the call's CRM note.

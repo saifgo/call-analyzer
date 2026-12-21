@@ -7,7 +7,7 @@ from fastapi import APIRouter, HTTPException, Request
 from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel
 
-from .. import db, operations, whatsapp
+from .. import chatwoot, db, operations, whatsapp
 from ..operations import OperationError
 
 router = APIRouter()
@@ -30,8 +30,27 @@ def _actions(conn) -> list[dict]:
 @router.get("/api/whatsapp/actions")
 def list_actions():
     """The quick actions, for the desk's buttons and the admin's editor."""
-    return {"configured": whatsapp.is_configured(), "actions": _actions(db.connect()),
+    return {"configured": whatsapp.is_configured(), "via": whatsapp.via(), "actions": _actions(db.connect()),
             "sources": whatsapp.SOURCES}
+
+
+@router.get("/api/whatsapp/inboxes")
+async def list_inboxes():
+    """Chatwoot's WhatsApp inboxes, to pick the one to send from. Needs its address, token and account saved."""
+    if not chatwoot.is_configured():
+        return {"configured": False, "inboxes": []}
+    try:
+        return {"configured": True, "inboxes": await run_in_threadpool(chatwoot.inboxes)}
+    except chatwoot.ChatwootError as exc:
+        raise HTTPException(502, str(exc))
+
+
+@router.post("/api/whatsapp/check")
+async def check_connection():
+    try:
+        return await run_in_threadpool(whatsapp.check)
+    except whatsapp.WhatsAppError as exc:
+        raise HTTPException(502, str(exc))
 
 
 @router.get("/api/whatsapp/templates")
@@ -157,7 +176,7 @@ def send(op_id: int, username: str, action_id: int, phone: str) -> dict:
         template = whatsapp.find_template(action["template"], action["language"])
         values = {v: _value(params.get(v, ""), lead, agent_name) for v in template["variables"]}
         wa_id = whatsapp.send_template(phone, template, values, action["header_link"] or "",
-                                       action["header_filename"] or "")
+                                       action["header_filename"] or "", _value("contact_name", lead, agent_name))
     except whatsapp.WhatsAppError as exc:
         status, error = "failed", str(exc)
     conn.execute("INSERT INTO wa_messages (op_id, action_id, label, template, to_number, status, wa_message_id, "

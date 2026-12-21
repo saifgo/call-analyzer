@@ -9,6 +9,8 @@ export const settings = {
   "settings.opt.voiceAniemore": "Aniemore crosslingual · 7 emotions, more detail but 3x slower",
   "settings.opt.voiceLajavaness": "Lajavaness French · tension / pleased / relaxed, 3x slower",
   "settings.opt.voiceSuperb": "superb · neutral / happy / angry / sad, small and fast",
+  "settings.opt.viaChatwoot": "Chatwoot",
+  "settings.opt.viaWhatsApp": "WhatsApp Cloud API (Meta)",
   "settings.opt.whisperArabic": "arabic-dialectal-turbo · Arabic dialects incl. Tunisian, faster",
   "settings.opt.whisperLarge": "large-v3 · most accurate standard model",
   "settings.opt.whisperTurbo": "large-v3-turbo · fast, fits a 4 GB GPU",
