@@ -10,6 +10,8 @@ export const settings: Translation<typeof en> = {
   "settings.opt.voiceAniemore": "Aniemore متعدد اللغات · 7 مشاعر، تفاصيل أكثر لكنه أبطأ 3 مرات",
   "settings.opt.voiceLajavaness": "Lajavaness فرنسي · توتر / رضا / استرخاء، أبطأ 3 مرات",
   "settings.opt.voiceSuperb": "superb · محايد / سعيد / غاضب / حزين، صغير وسريع",
+  "settings.opt.viaChatwoot": "Chatwoot",
+  "settings.opt.viaWhatsApp": "واجهة WhatsApp Cloud API ‏(Meta)",
   "settings.opt.whisperArabic": "arabic-dialectal-turbo · اللهجات العربية ومنها التونسية، أسرع",
   "settings.opt.whisperLarge": "large-v3 · النموذج القياسي الأدق",
   "settings.opt.whisperTurbo": "large-v3-turbo · سريع، يعمل على GPU بسعة 4 غيغابايت",

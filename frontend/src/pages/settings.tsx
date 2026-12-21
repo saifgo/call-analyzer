@@ -11,7 +11,7 @@ import {
 import * as React from "react";
 import { JobLog } from "@/components/job-log";
 import { MetaCapiPanel, MetaGoalSelect } from "@/components/meta-capi-panel";
-import { WhatsAppActions } from "@/components/whatsapp-actions";
+import { ChatwootInboxSelect, WhatsAppActions, whatsAppFieldShown } from "@/components/whatsapp-actions";
 import { PageHeader } from "@/components/page-header";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -58,6 +58,7 @@ const SELECT_OPTIONS: Record<string, string[]> = {
   VOICE_RUNS_ON: ["host", "agent", "auto"],
   CLAUDE_BACKEND: ["subscription", "api"],
   TRANSCRIBE_PROVIDER: ["local", "elevenlabs", "openai"],
+  WHATSAPP_SEND_VIA: ["whatsapp", "chatwoot"],
   WHISPER_DEVICE: ["auto", "cuda", "cpu"],
   WHISPER_MODEL: ["large-v3-turbo", "large-v3", "tunisian-large-v3", "arabic-dialectal-turbo", "medium", "small"],
 };
@@ -78,6 +79,10 @@ const SELECT_LABELS: Record<string, Record<string, string>> = {
     "Aniemore/wav2vec2-emotion-v1-crosslingual": "settings.opt.voiceAniemore",
     "Lajavaness/wav2vec2-lg-xlsr-fr-speech-emotion-recognition": "settings.opt.voiceLajavaness",
     "superb/wav2vec2-base-superb-er": "settings.opt.voiceSuperb",
+  }),
+  WHATSAPP_SEND_VIA: labels({
+    chatwoot: "settings.opt.viaChatwoot",
+    whatsapp: "settings.opt.viaWhatsApp",
   }),
   WHISPER_MODEL: labels({
     "arabic-dialectal-turbo": "settings.opt.whisperArabic",
@@ -179,12 +184,24 @@ function SecretInput({ value, onChange, placeholder }: { value: string; onChange
   );
 }
 
-function SettingControl({ field, value, onChange }: { field: SettingField; value: string; onChange: (v: string) => void }) {
+function SettingControl({
+  field,
+  value,
+  onChange,
+  refreshKey,
+}: {
+  field: SettingField;
+  value: string;
+  onChange: (v: string) => void;
+  /** Changes when the settings are saved. */
+  refreshKey: unknown;
+}) {
   if (BOOLEAN_KEYS.has(field.key)) {
     const effective = (value || field.default).toLowerCase() === "true";
     return <Switch aria-label={field.key} checked={effective} onCheckedChange={(on) => onChange(on ? "true" : "false")} />;
   }
   if (field.key === "META_CAPI_GOAL_STAGE") return <MetaGoalSelect onChange={onChange} value={value || field.default} />;
+  if (field.key === "CHATWOOT_INBOX_ID") return <ChatwootInboxSelect onChange={onChange} refreshKey={refreshKey} value={value} />;
   const options = SELECT_OPTIONS[field.key];
   if (options) {
     const all = !value || options.includes(value) ? options : [value, ...options];
@@ -420,7 +437,7 @@ export function SettingsPage(): React.ReactElement {
                   </>
                 )}
                 {fields
-                  .filter((f) => f.section === section)
+                  .filter((f) => f.section === section && whatsAppFieldShown(f.key, values.WHATSAPP_SEND_VIA ?? ""))
                   .map((f, i) => (
                     <React.Fragment key={f.key}>
                       {i > 0 && <Separator className="my-4" />}
@@ -438,6 +455,7 @@ export function SettingsPage(): React.ReactElement {
                           <SettingControl
                             field={f}
                             onChange={(v) => setValues((prev) => ({ ...prev, [f.key]: v }))}
+                            refreshKey={saving}
                             value={values[f.key] ?? ""}
                           />
                           {f.key === "WHISPER_MODEL" && (

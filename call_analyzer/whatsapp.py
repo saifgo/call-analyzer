@@ -1,4 +1,5 @@
-"""Send WhatsApp messages to contacts through the WhatsApp Cloud API (Meta's Graph API).
+"""Send WhatsApp messages to contacts, through the WhatsApp Cloud API (Meta's Graph API) or through Chatwoot (see
+chatwoot.py), as WHATSAPP_SEND_VIA says. It's one or the other: a failed message is never retried the other way.
 
 A business may only start a conversation with an approved message template (free text is allowed only within 24
 hours of the customer writing to us), so the call desk's quick actions are templates: an admin picks an approved
@@ -13,6 +14,7 @@ import time
 
 import requests
 
+from . import chatwoot
 from .config import saved_env
 
 GRAPH_URL = "https://graph.facebook.com"
@@ -23,7 +25,7 @@ MEDIA_HEADERS = ("DOCUMENT", "IMAGE", "VIDEO")
 # What can fill a template variable; "text:<value>" is a fixed text.
 SOURCES = {"contact_name": "Contact's name", "agent_name": "Agent's name", "lead_name": "Opportunity name"}
 
-_templates_cache: tuple[float, list[dict]] | None = None
+_templates_cache: tuple[float, list[dict], tuple] | None = None  # when, the templates, the settings they came with
 _cache_lock = threading.Lock()
 
 
@@ -33,7 +35,7 @@ log = logging.getLogger(__name__)
 
 
 class WhatsAppError(Exception):
-    """The Cloud API refused or couldn't be reached; the message is meant to be shown to the user."""
+    """WhatsApp or Chatwoot refused or couldn't be reached; the message is meant to be shown to the user."""
 
     def __init__(self, message: str, code: int | None = None):
         super().__init__(message)
@@ -51,7 +53,14 @@ def _config() -> dict:
             "version": _setting("WHATSAPP_API_VERSION", DEFAULT_API_VERSION)}
 
 
+def via() -> str:
+    """What messages go through: "chatwoot" or "whatsapp" (the Cloud API)."""
+    return "chatwoot" if _setting("WHATSAPP_SEND_VIA").lower() == "chatwoot" else "whatsapp"
+
+
 def is_configured() -> bool:
+    if via() == "chatwoot":
+        return chatwoot.is_configured()
     c = _config()
     return bool(c["token"] and c["phone_id"] and c["waba_id"])
 
@@ -173,13 +182,7 @@ def _template(rec: dict) -> dict:
             "variables": variables}
 
 
-def templates(refresh: bool = False) -> list[dict]:
-    """The account's approved templates (see _template). Cached for a few minutes. Raises WhatsAppError."""
-    global _templates_cache
-    with _cache_lock:
-        cached = _templates_cache
-    if cached and not refresh and time.time() - cached[0] < TEMPLATES_CACHE_SECONDS:
-        return cached[1]
+def _cloud_templates() -> list[dict]:
     found, after = [], None
     while True:
         params = {"limit": 100, "status": "APPROVED",
@@ -187,14 +190,46 @@ def templates(refresh: bool = False) -> list[dict]:
         if after:
             params["after"] = after
         body = _templates_page(params)
-        found += [_template(r) for r in body.get("data") or []]
+        found += body.get("data") or []
         after = ((body.get("paging") or {}).get("cursors") or {}).get("after")
         if not after or not (body.get("paging") or {}).get("next") or len(found) >= 1000:
             break
-    found.sort(key=lambda t: (t["name"], t["language"] or ""))
-    with _cache_lock:
-        _templates_cache = (time.time(), found)
     return found
+
+
+def templates(refresh: bool = False) -> list[dict]:
+    """The account's approved templates (see _template). Cached for a few minutes. Raises WhatsAppError."""
+    global _templates_cache
+    source = ("chatwoot", *chatwoot.config_key()) if via() == "chatwoot" else ("whatsapp", *_config().values())
+    with _cache_lock:
+        cached = _templates_cache
+    if cached and not refresh and cached[2] == source and time.time() - cached[0] < TEMPLATES_CACHE_SECONDS:
+        return cached[1]
+    if source[0] == "chatwoot":
+        try:
+            records = chatwoot.approved_templates(sync=refresh)
+        except chatwoot.ChatwootError as exc:
+            raise WhatsAppError(str(exc)) from exc
+    else:
+        records = _cloud_templates()
+    found = sorted((_template(r) for r in records), key=lambda t: (t["name"], t["language"] or ""))
+    with _cache_lock:
+        _templates_cache = (time.time(), found, source)
+    return found
+
+
+def check() -> dict:
+    """Whether the settings work: what messages are sent from, and how many templates can be used."""
+    if via() == "chatwoot":
+        try:
+            inbox = chatwoot.inbox()
+        except chatwoot.ChatwootError as exc:
+            raise WhatsAppError(str(exc)) from exc
+        name, number = inbox.get("name"), inbox.get("phone_number")
+    else:
+        body = _request("GET", _config()["phone_id"], params={"fields": "verified_name,display_phone_number"})
+        name, number = body.get("verified_name"), body.get("display_phone_number")
+    return {"via": via(), "name": name or "", "number": number or "", "templates": len(templates(refresh=True))}
 
 
 def find_template(name: str, language: str) -> dict:
@@ -206,15 +241,24 @@ def find_template(name: str, language: str) -> dict:
 
 
 def send_template(to: str, template: dict, values: dict[str, str], header_link: str = "",
-                  header_filename: str = "") -> str:
+                  header_filename: str = "", contact_name: str = "") -> str:
     """Send `template` to `to`, its variables filled from `values` ({"body.1": "Ali", ...}). Returns the message
-    id. Raises WhatsAppError."""
+    id. `contact_name` names the contact in Chatwoot when it's new there. Raises WhatsAppError."""
     number = to_wa_number(to)
     if not number:
         raise WhatsAppError(f"{to} isn't a full phone number")
     missing = [v for v in template["variables"] if not str(values.get(v) or "").strip()]
     if missing:
         raise WhatsAppError(f"Nothing to put in {', '.join(missing)}")
+    fmt = template["header_format"]
+    if fmt in MEDIA_HEADERS and not header_link:
+        raise WhatsAppError("This template sends a file: set its link in Settings > WhatsApp quick actions")
+    if via() == "chatwoot":
+        try:
+            return chatwoot.send_template(number, contact_name, template, values,
+                                          header_link if fmt in MEDIA_HEADERS else "", header_filename)
+        except chatwoot.ChatwootError as exc:
+            raise WhatsAppError(str(exc)) from exc
 
     def param(key: str) -> dict:
         p = {"type": "text", "text": str(values[key]).strip()[:1000]}
@@ -223,10 +267,7 @@ def send_template(to: str, template: dict, values: dict[str, str], header_link: 
         return p
 
     components = []
-    fmt = template["header_format"]
     if fmt in MEDIA_HEADERS:
-        if not header_link:
-            raise WhatsAppError("This template sends a file: set its link in Settings > WhatsApp quick actions")
         media = {"link": header_link}
         if fmt == "DOCUMENT" and header_filename:
             media["filename"] = header_filename
