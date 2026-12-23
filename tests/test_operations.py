@@ -330,6 +330,46 @@ class CallbackTests(DeskTestCase):
         served = self.serve("a1")
         self.assertEqual((served["id"], served["source"]), (cb["id"], "callback"))
 
+    def test_a_due_callback_takes_the_place_of_a_queue_contact_not_called_yet(self):
+        cb = self.book("a1")
+        held = self.serve("a1")
+        self.assertIsNone(operations.serve_due_callback(self.conn, "a1"))  # not due yet
+        self.due_now()
+        served = operations.serve_due_callback(self.conn, "a1")
+        self.assertEqual((served["id"], served["status"], served["agent"]), (cb["id"], "assigned", "a1"))
+        self.assertEqual(operations.current(self.conn, "a1")["id"], cb["id"])
+        # The contact is first in the queue again, for them too: they didn't give it back.
+        self.close(served, "interested")
+        self.assertEqual(self.serve("a1")["opportunity_id"], held["opportunity_id"])
+
+    def test_a_due_callback_kept_for_an_agent_doesnt_interrupt_another(self):
+        self.book("a1", callback_mine=True)
+        held = self.serve("a2")
+        self.due_now()
+        self.assertIsNone(operations.serve_due_callback(self.conn, "a2"))
+        self.assertEqual(operations.current(self.conn, "a2")["id"], held["id"])
+
+    def test_a_due_callback_doesnt_interrupt_a_call_or_a_contact_they_chose(self):
+        self.book("a1")
+        held = self.serve("a1")
+        operations.start_call(held["id"], "a1")
+        self.due_now()
+        self.assertIsNone(operations.serve_due_callback(self.conn, "a1"))
+        operations.finish(held["id"], "a1", answers={}, outcome="interested", note="", stage=None)
+        chosen = operations.start_direct("a1", "o6")
+        self.assertIsNone(operations.serve_due_callback(self.conn, "a1"))
+        self.assertEqual(operations.current(self.conn, "a1")["id"], chosen["id"])
+
+    def test_a_contact_replaced_by_a_callback_cant_be_called_anymore(self):
+        self.book("a1")
+        held = self.serve("a1")
+        self.due_now()
+        operations.serve_due_callback(self.conn, "a1")
+        with self.assertRaises(OperationError) as ctx:
+            operations.start_call(held["id"], "a1")
+        self.assertEqual(ctx.exception.status, 409)
+        self.assertEqual(operations.get_row(self.conn, held["id"])["status"], "released")
+
     def test_callbacks_of_a_campaign_that_stopped_go_to_anyone(self):
         other = self.campaign(new=True, name="Win-back", stages=["ATTEMPTED"])
         operations.set_campaign(self.conn, "a1", other["id"])
@@ -340,6 +380,44 @@ class CallbackTests(DeskTestCase):
         self.due_now()
         served = self.serve("a2")
         self.assertEqual((served["id"], served["source"]), (cb["id"], "callback"))
+
+
+class AgentCallbackApiTests(DeskTestCase):
+    """Callbacks over HTTP, signed in with an agent account (not an admin)."""
+    book, due_now = CallbackTests.book, CallbackTests.due_now
+
+    def setUp(self):
+        super().setUp()
+        from fastapi.testclient import TestClient
+        from call_analyzer import auth
+        from call_analyzer.web import server
+        self.conn.execute("DELETE FROM users WHERE username IN ('a1', 'a2')")
+        self.conn.commit()
+        for user in ("a1", "a2"):
+            auth.create_user(user, "a-long-password", "agent", user.upper(), [])
+            self.addCleanup(auth.delete_user, user)
+        self.http = {user: TestClient(server.app, cookies={server.SESSION_COOKIE: auth.create_session(user)})
+                     for user in ("a1", "a2")}
+
+    def test_an_agent_can_use_call_now_on_their_callback(self):
+        cb = self.book("a1")
+        r = self.http["a1"].post(f"/api/operations/callbacks/{cb['id']}/take")
+        self.assertEqual(r.status_code, 200, r.text)
+        self.assertEqual((r.json()["current"]["id"], r.json()["current"]["agent"]), (cb["id"], "a1"))
+
+    def test_an_agent_cant_take_someone_elses_callback(self):
+        cb = self.book("a1")
+        r = self.http["a2"].post(f"/api/operations/callbacks/{cb['id']}/take")
+        self.assertEqual((r.status_code, r.json()["detail"]), (403, "This callback is kept for someone else"))
+
+    def test_the_desk_check_in_brings_a_due_callback_unless_they_are_paused(self):
+        cb = self.book("a1")
+        held = self.serve("a1")
+        self.due_now()
+        operations.set_ready(self.conn, "a1", False)
+        self.assertEqual(self.http["a1"].get("/api/operations/desk").json()["current"]["id"], held["id"])
+        operations.set_ready(self.conn, "a1", True)
+        self.assertEqual(self.http["a1"].get("/api/operations/desk").json()["current"]["id"], cb["id"])
 
 
 class FinishTests(DeskTestCase):

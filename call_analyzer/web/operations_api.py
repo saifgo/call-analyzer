@@ -42,6 +42,8 @@ def get_desk(request: Request):
     try:
         operations.release_stale(conn)
         ready = operations.heartbeat(conn, user)
+        if ready:
+            operations.serve_due_callback(conn, user)
         missed = inbound.missed(conn)
         row = operations.current(conn, user)
         names = operations.account_names(conn)

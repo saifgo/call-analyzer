@@ -3,7 +3,8 @@ they learned, and close the call with an outcome, a note, the contact's next sta
 
 Each agent works one campaign (see campaigns.py; the first one is the CRM's New contacts). Its queue is the CRM's
 opportunities at the campaign's stages that have a phone number, oldest first (first in, first out), whoever owns
-them, served during the campaign's calling hours. Callbacks agents booked go in front of it once they are due. A
+them, served during the campaign's calling hours. Callbacks agents booked go in front of it once they are due, also
+taking the place of a queue contact the agent holds but hasn't called yet (see serve_due_callback). A
 contact is served to one agent at a time: the next free agent takes the oldest contact nobody holds, so with agents
 a1-a3 and contacts c1-c7, a1-c1, a2-c2, a3-c3, then whoever finishes first gets c4, and so on. The campaign also says
 what agents ask during the call, how a call can end, and how many unanswered calls in a row end the tries.
@@ -450,32 +451,64 @@ def _claim_local(conn, username: str) -> tuple[dict | None, str | None, dict | N
     if op := inbound.claim(conn, username):
         return op, None, None
     campaign = agent_campaign(conn, username)
-    now = _now()
-    skipped = _skipped(conn, username)
-    # Their own callbacks (kept for them or booked by them, whatever the campaign), the campaign's callbacks for
-    # anyone, and for anyone too the incoming calls' callbacks (nobody works that campaign) and those of a campaign
-    # that isn't running anymore (nobody works it either).
-    default = campaigns.default_id(conn)
-    row = next((r for r in conn.execute("""
-        SELECT * FROM op_calls WHERE status = 'scheduled' AND due_at <= ?
-          AND (assign_to = ? OR (assign_to IS NULL AND (
-                scheduled_by = ? OR COALESCE(campaign_id, ?) = ? OR campaign_id = ?
-                OR COALESCE(campaign_id, ?) NOT IN (SELECT id FROM op_campaigns WHERE active = 1))))
-          AND opportunity_id NOT IN (SELECT opportunity_id FROM op_calls WHERE status IN ('assigned', 'in_call'))
-        ORDER BY due_at, id""", (now, username, username, default, campaign["id"], campaigns.inbound_id(conn),
-                                 default))
-                if r["opportunity_id"] not in skipped), None)
-    if row:
-        conn.execute("UPDATE op_calls SET status = 'assigned', agent = ?, assigned_at = ? WHERE id = ?",
-                     (username, now, row["id"]))
-        conn.commit()
-        return to_dict(get_row(conn, row["id"]), account_names(conn)), None, None
+    if row := _due_callback(conn, username, campaign):
+        return _assign_callback(conn, username, row), None, None
     if not campaigns.is_open(campaign, datetime.now()):
         return None, (f"{campaign['name']} is only called {campaigns.hours_label(campaign)}. "
                       "Callbacks that come due are still served."), None
     if not crm.is_configured():
         return None, crm.not_configured_message(), None
     return None, None, campaign
+
+
+def _due_callback(conn, username: str, campaign: dict):
+    """The earliest due callback the agent may take, if any."""
+    skipped = _skipped(conn, username)
+    # Their own callbacks (kept for them or booked by them, whatever the campaign), the campaign's callbacks for
+    # anyone, and for anyone too the incoming calls' callbacks (nobody works that campaign) and those of a campaign
+    # that isn't running anymore (nobody works it either).
+    default = campaigns.default_id(conn)
+    return next((r for r in conn.execute("""
+        SELECT * FROM op_calls WHERE status = 'scheduled' AND due_at <= ?
+          AND (assign_to = ? OR (assign_to IS NULL AND (
+                scheduled_by = ? OR COALESCE(campaign_id, ?) = ? OR campaign_id = ?
+                OR COALESCE(campaign_id, ?) NOT IN (SELECT id FROM op_campaigns WHERE active = 1))))
+          AND opportunity_id NOT IN (SELECT opportunity_id FROM op_calls WHERE status IN ('assigned', 'in_call'))
+        ORDER BY due_at, id""", (_now(), username, username, default, campaign["id"], campaigns.inbound_id(conn),
+                                 default))
+                 if r["opportunity_id"] not in skipped), None)
+
+
+def _assign_callback(conn, username: str, row) -> dict:
+    conn.execute("UPDATE op_calls SET status = 'assigned', agent = ?, assigned_at = ? WHERE id = ?",
+                 (username, _now(), row["id"]))
+    conn.commit()
+    return to_dict(get_row(conn, row["id"]), account_names(conn))
+
+
+def serve_due_callback(conn, username: str) -> dict | None:
+    """A callback came due while the agent holds a queue contact they haven't called: serve them the callback instead.
+    Agents taking calls hold a contact nearly all the time, so it would otherwise wait for them to close a call first.
+    The contact goes back to the queue as if never served (no agent on it: they didn't give it back). A contact they
+    chose, a missed call, another callback or a call already started stays."""
+    def replaceable():
+        held = current(conn, username)
+        return held if held and held["source"] == "queue" and held["status"] == "assigned" else None
+
+    # Looked up without the lock first: this runs at every check-in and there's rarely anything to do.
+    if not replaceable() or not _due_callback(conn, username, agent_campaign(conn, username)):
+        return None
+    with _claim_lock:
+        held = replaceable()
+        row = _due_callback(conn, username, agent_campaign(conn, username)) if held else None
+        if not row:
+            return None
+        # Only if they still haven't called: start_call doesn't take the lock.
+        if not conn.execute("UPDATE op_calls SET status = 'released', agent = NULL, finished_at = ? WHERE id = ? "
+                            "AND status = 'assigned'", (_now(), held["id"])).rowcount:
+            conn.rollback()
+            return None
+        return _assign_callback(conn, username, row)
 
 
 def lookup(phone: str) -> dict:
@@ -648,9 +681,13 @@ def start_call(op_id: int, username: str, phone: str | None = None) -> dict:
     row = _own_open(conn, op_id, username)
     phones = ((json.loads(row["lead"]) if row["lead"] else {}).get("contact") or {}).get("phones") or []
     phone = " ".join((phone or "").split())[:40] or (phones[0] if phones else None)
-    conn.execute("UPDATE op_calls SET status = 'in_call', call_started_at = COALESCE(call_started_at, ?), "
-                 "phone = COALESCE(phone, ?) WHERE id = ?", (_now(), phone, op_id))
+    # Still theirs: a due callback may have just taken its place (see serve_due_callback).
+    started = conn.execute("UPDATE op_calls SET status = 'in_call', call_started_at = COALESCE(call_started_at, ?), "
+                           "phone = COALESCE(phone, ?) WHERE id = ? AND agent = ? AND status IN ('assigned', 'in_call')",
+                           (_now(), phone, op_id, username)).rowcount
     conn.commit()
+    if not started:
+        _own_open(conn, op_id, username)  # says why
     return to_dict(get_row(conn, op_id), account_names(conn))
 
 

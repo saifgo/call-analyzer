@@ -166,6 +166,7 @@ AGENT_ALLOWED = [(method, re.compile(pattern)) for method, pattern in [
     ("POST", r"/api/operations/missed/[^/]+/(take|dismiss)"),
     ("PUT", r"/api/operations/\d+/answers"),
     ("POST", r"/api/operations/idle-prompt/\d+/seen"),
+    ("POST", r"/api/operations/callbacks/\d+/take"),  # only the ones kept for them or that they booked
     ("DELETE", r"/api/operations/callbacks/\d+"),
     # WhatsApp quick actions: agents send them (setting them up stays admin-only).
     ("GET", r"/api/whatsapp/actions"),
