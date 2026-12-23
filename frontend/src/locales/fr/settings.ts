@@ -42,6 +42,8 @@ export const settings: Translation<typeof en> = {
   "settings.tab.processingHint": "Comment les enregistrements sont transcrits et analysés, et sur quelle machine.",
   "settings.tab.aiAccess": "Accès IA",
   "settings.tab.aiAccessHint": "Laisser des applications d'IA lire vos données d'appels.",
+  "settings.tab.backup": "Sauvegarde",
+  "settings.tab.backupHint": "Télécharger toutes vos données dans un seul fichier.",
   "settings.tab.system": "Système",
   "settings.tab.systemHint": "Accès à l'application, connexion et base de données.",
   "settings.section.softphoneHint": "Le poste et l'identifiant GoVoice de chaque compte se règlent sur la page Utilisateurs.",

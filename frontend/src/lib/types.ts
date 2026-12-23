@@ -979,3 +979,32 @@ export type MetaCapiStatus = {
   failures: { opportunity_id: string; stage: string; error: string | null; sent_at: string }[];
   running: boolean;
 };
+
+/** GET /api/backups (Settings > Backup, see backup.py). */
+export type BackupItem = {
+  name: string;
+  bytes: number;
+  created_at: string | null;
+  calls: number | null;
+  include_audio: boolean | null;
+  recordings: number | null;
+  /** e.g. "2026-11-01 to 2026-11-30"; empty for all calls */
+  period: string;
+};
+export type BackupRun = {
+  running: boolean;
+  name: string;
+  step: string;
+  include_audio: boolean;
+  started_at: string;
+  finished_at: string | null;
+  error: string | null;
+};
+export type BackupsStatus = {
+  backups: BackupItem[];
+  /** The backup being made, or the last one made since the server started. */
+  current: BackupRun | null;
+  calls: number;
+  /** Size of the downloaded recordings: what including them adds, before compression (mp3s barely compress). */
+  audio_bytes: number;
+};

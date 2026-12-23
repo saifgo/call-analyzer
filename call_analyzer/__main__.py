@@ -483,6 +483,32 @@ def cmd_user(args):
     print("User created." if args.action == "add" else "Password changed; the user was signed out everywhere.")
 
 
+def cmd_backup(args):
+    from .backup import BackupError, backups_dir, create, new_name
+    out = Path(args.out) if args.out else backups_dir() / new_name()
+    if out.is_dir():
+        out = out / new_name()
+    print(f"Writing {out}" + (" (with recordings)" if args.audio else ""))
+    part = out.with_name(out.name + ".part")  # renamed when complete: Settings > Backup never lists half a file
+    try:
+        manifest = create(part, include_audio=args.audio, since=args.since, until=args.until,
+                          progress=lambda step: print(f"  {step}"))
+    except BackupError as exc:
+        part.unlink(missing_ok=True)
+        sys.exit(f"Backup failed: {exc}")
+    except BaseException:
+        part.unlink(missing_ok=True)
+        raise
+    part.replace(out)
+    files = manifest["files_summary"]
+    size = out.stat().st_size
+    print(f"{manifest['tables'].get('calls', 0)} calls, {files['transcripts']} transcripts, "
+          f"{files['recordings']} recordings, {files['coaching_reports']} coaching reports; "
+          + (f"{size / 1e6:.1f} MB." if size >= 100_000 else f"{size // 1000} kB."))
+    if files["recordings_missing"]:
+        print(f"{files['recordings_missing']} recordings were missing on disk.")
+
+
 def cmd_db_copy(args):
     from .db_copy import CopyError, copy
     target = args.to or db.database_url()
@@ -569,6 +595,12 @@ def main():
     user.add_argument("--agents", help="Agent extensions linked to the account, comma separated, e.g. 102,103")
     user.add_argument("--name", help="Display name, e.g. the agent's full name")
     user.set_defaults(fn=cmd_user)
+    bk = sub.add_parser("backup", help="Write a backup ZIP: calls, transcripts, analyses, contacts, desk calls, feedback")
+    bk.add_argument("--out", help="The ZIP file or a folder (default: data/backups/)")
+    bk.add_argument("--audio", action="store_true", help="Include the recordings (much bigger)")
+    bk.add_argument("--since", help="Only calls on/after this date, e.g. 2026-09-01 (contacts are always all)")
+    bk.add_argument("--until", help="Only calls before this date, e.g. 2026-10-01")
+    bk.set_defaults(fn=cmd_backup)
     cp = sub.add_parser("db-copy", help="Copy a SQLite calls.db into the PostgreSQL database (DATABASE_URL) and verify it")
     cp.add_argument("--from", dest="source", required=True, help="The SQLite file, e.g. data/calls.db")
     cp.add_argument("--to", help="PostgreSQL URL (default: DATABASE_URL)")

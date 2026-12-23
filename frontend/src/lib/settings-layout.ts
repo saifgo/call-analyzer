@@ -2,6 +2,7 @@
 // themselves come from .env.example (see _env_schema in web/server.py). One that isn't listed here still shows, under
 // its .env.example section at the end of the System tab, so a new setting or adapter works before it's placed.
 import {
+  ArchiveIcon,
   AudioLinesIcon,
   BotIcon,
   ContactRoundIcon,
@@ -191,6 +192,8 @@ export const SETTINGS_TABS: SettingsTab[] = [
   },
   // No settings of its own: the page shows McpAccessCard here.
   { description: "settings.tab.aiAccessHint", groups: [], icon: BotIcon, id: "ai-access", label: "settings.tab.aiAccess" },
+  // No settings of its own either: the page shows BackupCard here.
+  { description: "settings.tab.backupHint", groups: [], icon: ArchiveIcon, id: "backup", label: "settings.tab.backup" },
   {
     description: "settings.tab.systemHint",
     groups: [

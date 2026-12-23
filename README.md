@@ -412,6 +412,24 @@ docker compose exec -T db pg_restore -U call_analyzer -d call_analyzer --clean -
 On Coolify, turn on scheduled backups for the database. Keep `data/secret.key` with the backups: the softphone
 passwords in the database are encrypted with it.
 
+**Downloading your data** (Settings > Backup, admins only): one ZIP with everything the app gathered, to read in
+Excel or move to another system. It's not a replacement for `pg_dump`, which is what restores the server.
+
+| In the ZIP | What it holds |
+|---|---|
+| `calls.xlsx` | One row per call: date, agent, customer, duration, outcome, overall score and sub-scores, customer interest and sentiment, summary, coaching tip, mistakes, objections, voice tone, people's ratings, the call desk outcome, the transcript, and a link to the call in the app |
+| `contacts.xlsx` | Built-in CRM: every contact with their leads and notes. External CRM (Twenty): each contact as the call desk last saved it (a snapshot), with a link to it in the CRM |
+| `desk_calls.xlsx` | Call desk calls (outcome, note, answers, stage change, callbacks), incoming calls, WhatsApp messages |
+| `feedback.xlsx` | The notes and ratings people wrote on calls |
+| `transcripts/`, `coaching-reports/` | One text file per call; the coaching reports |
+| `audio/` | The recordings, only when "Include recordings" is on |
+| `data/*.jsonl` | Every row of every table, as stored: the complete data |
+| `manifest.json` | Row counts, options, and the SHA-256 of every file |
+
+Passwords, sessions, tokens and softphone SIP credentials are never included. A period limits the calls and call
+desk activity; contacts are always all of them. Backups are kept in `data/backups/` until deleted on the same page.
+From the command line, e.g. every night: `python -m call_analyzer backup --out D:\backups [--audio] [--since 2026-12-01]`.
+
 **Coming from SQLite** (`data/calls.db`, before PostgreSQL): the app refuses to start on an empty database while
 that file still has data. Copy it in once, with the app stopped: `python -m call_analyzer db-copy --from
 data/calls.db` (in Docker: `docker compose run --rm app python -m call_analyzer db-copy --from /app/data/calls.db`).
@@ -636,6 +654,7 @@ Tokens stop working when their account is no longer an admin. Every tool call is
 .venv\Scripts\python -m call_analyzer stats         # progress + avg score per agent
 .venv\Scripts\python -m call_analyzer show 15711    # transcript + feedback for one call
 .venv\Scripts\python -m call_analyzer mcp           # MCP server over stdio, for AI apps (see AI access)
+.venv\Scripts\python -m call_analyzer backup        # everything in a ZIP in data/backups/ (--audio: with recordings)
 ```
 
 Filters on every command: `--since`, `--until`, `--agent 102`, `--min-duration 30` (default: skip calls under

@@ -1,5 +1,6 @@
 import { agents } from "./fr/agents";
 import { board } from "./fr/board";
+import { backup } from "./fr/backup";
 import { callDesk } from "./fr/callDesk";
 import { calls } from "./fr/calls";
 import { campaigns } from "./fr/campaigns";
@@ -22,4 +23,4 @@ import { users } from "./fr/users";
 import { values } from "./fr/values";
 import { wall } from "./fr/wall";
 
-export const fr = { ...agents, ...board, ...callDesk, ...calls, ...campaigns, ...common, ...components, ...crm, ...desk, ...inbound, ...leads, ...lib, ...mcp, ...overview, ...pages, ...phone, ...settings, ...settingsFields, ...shell, ...ui, ...users, ...values, ...wall };
+export const fr = { ...agents, ...backup, ...board, ...callDesk, ...calls, ...campaigns, ...common, ...components, ...crm, ...desk, ...inbound, ...leads, ...lib, ...mcp, ...overview, ...pages, ...phone, ...settings, ...settingsFields, ...shell, ...ui, ...users, ...values, ...wall };

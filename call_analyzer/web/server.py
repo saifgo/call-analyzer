@@ -25,7 +25,7 @@ from pydantic import BaseModel
 
 from .. import auth, crm, db, desk_stats, mcp_auth, meta_capi, operations, queries, telephony, workers
 from ..config import ENV_PATH, ROOT, settings
-from . import crm_api, mcp_api, meta_api, operations_api, softphone_api, whatsapp_api, workers_api
+from . import backup_api, crm_api, mcp_api, meta_api, operations_api, softphone_api, whatsapp_api, workers_api
 from .export import audio_data_uri, render_call_page, render_report_page
 
 # Built from frontend/ (npm run build); see frontend/README.md.
@@ -116,6 +116,7 @@ app.include_router(softphone_api.router)
 app.include_router(whatsapp_api.router)
 app.include_router(meta_api.router)
 app.include_router(mcp_api.router)
+app.include_router(backup_api.router)
 
 
 # --- Authentication ---------------------------------------------------------------------------
@@ -149,6 +150,7 @@ def _cross_site(request: Request) -> bool:
 AGENT_ALLOWED = [(method, re.compile(pattern)) for method, pattern in [
     ("GET", r"/"),
     ("GET", r"/api/me"),
+    ("GET", r"/calls/[^/]+"),  # a call's link (redirects to its page, which checks what they may see)
     ("PUT", r"/api/me/password"),
     ("POST", r"/api/logout"),
     ("GET", r"/api/softphone"),  # their own GoVoice SIP sign-in, for the browser softphone
@@ -1105,6 +1107,13 @@ def export_pdf(call_id: str, request: Request):
 @app.get("/")
 def index():
     return FileResponse(STATIC / "index.html")
+
+
+@app.get("/calls/{call_id}")
+def call_link(call_id: str):
+    """A call's page at an address without "#" (the spreadsheets in a backup link here: Excel drops what follows a
+    "#"). Not logged in: the login page comes first and brings them back here."""
+    return RedirectResponse(f"/#calls/{quote(call_id, safe='')}", status_code=303)
 
 
 app.mount("/static", StaticFiles(directory=STATIC), name="static")

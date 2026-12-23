@@ -42,6 +42,8 @@ export const settings: Translation<typeof en> = {
   "settings.tab.processingHint": "كيف تُفرَّغ التسجيلات وتُحلَّل، وعلى أي جهاز.",
   "settings.tab.aiAccess": "وصول الذكاء الاصطناعي",
   "settings.tab.aiAccessHint": "السماح لتطبيقات الذكاء الاصطناعي بقراءة بيانات مكالماتك.",
+  "settings.tab.backup": "النسخ الاحتياطي",
+  "settings.tab.backupHint": "تنزيل جميع بياناتك في ملف واحد.",
   "settings.tab.system": "النظام",
   "settings.tab.systemHint": "الوصول إلى التطبيق وتسجيل الدخول وقاعدة البيانات.",
   "settings.section.softphoneHint": "تُضبط تحويلة كل حساب وبيانات دخوله إلى GoVoice في صفحة المستخدمين.",

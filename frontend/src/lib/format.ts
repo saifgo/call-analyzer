@@ -82,3 +82,13 @@ export function isoDay(d: Date): string {
 const numberFormat = cached((locale) => new Intl.NumberFormat(locale));
 /** Locale number formatting: numberFmt.format(1234) -> "1,234" / "1 234". */
 export const numberFmt = { format: (n: number | bigint): string => numberFormat().format(n) };
+
+const bytesFmt = cached((locale) => (unit: string) =>
+  new Intl.NumberFormat(locale, { maximumFractionDigits: 1, style: "unit", unit, unitDisplay: "short" }));
+
+/** A file size: "820 kB", "14.2 MB", "1.3 GB". */
+export function fmtBytes(bytes: number): string {
+  const units: [string, number][] = [["gigabyte", 1e9], ["megabyte", 1e6], ["kilobyte", 1e3]];
+  const [unit, size] = units.find(([, size]) => bytes >= size) ?? ["byte", 1];
+  return bytesFmt()(unit).format(bytes / size);
+}
