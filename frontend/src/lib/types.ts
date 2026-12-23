@@ -179,6 +179,8 @@ export type SettingField = {
   help: string;
   default: string;
   secret: boolean;
+  /** What it can be set to, for the choice of a CRM or phone system adapter; empty for the others. */
+  options?: string[];
   value: string;
 };
 

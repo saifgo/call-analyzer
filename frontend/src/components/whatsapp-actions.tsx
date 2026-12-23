@@ -26,13 +26,6 @@ function variableLabel(v: string): string {
   return t(parts[0] === "header" ? "whatsapp.var.title" : "whatsapp.var.message", { v: `{{${parts[1]}}}` });
 }
 
-/** The settings only one of the two ways of sending uses: the other's are hidden. */
-export function whatsAppFieldShown(key: string, via: string): boolean {
-  if (key.startsWith("CHATWOOT_")) return via === "chatwoot";
-  if (key.startsWith("WHATSAPP_") && key !== "WHATSAPP_SEND_VIA") return via !== "chatwoot";
-  return true;
-}
-
 const AUTO = "";
 
 /** CHATWOOT_INBOX_ID: one of Chatwoot's WhatsApp inboxes, listed once its address, token and account are saved. */

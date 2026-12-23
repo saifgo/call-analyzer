@@ -679,7 +679,7 @@ function RoutingCard({ state, reload, onCancelQueue }: { state: WorkersState; re
         <CardDescription>
           {tx("agents.routingHint", {
             settings: (
-              <a className="underline underline-offset-2" href={href("settings")}>
+              <a className="underline underline-offset-2" href={href("settings", "processing")}>
                 {t("nav.settings")}
               </a>
             ),

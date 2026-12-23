@@ -23,10 +23,9 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Redirect
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from .. import auth, crm, db, desk_stats, meta_capi, operations, telephony, workers
-from ..analyze import KIND_SQL, SCORE_SQL, json_sql, kind_of
+from .. import auth, crm, db, desk_stats, mcp_auth, meta_capi, operations, queries, telephony, workers
 from ..config import ENV_PATH, ROOT, settings
-from . import crm_api, meta_api, operations_api, softphone_api, whatsapp_api, workers_api
+from . import crm_api, mcp_api, meta_api, operations_api, softphone_api, whatsapp_api, workers_api
 from .export import audio_data_uri, render_call_page, render_report_page
 
 # Built from frontend/ (npm run build); see frontend/README.md.
@@ -38,7 +37,7 @@ mimetypes.add_type("application/wasm", ".wasm")
 ENV_EXAMPLE_PATH = ROOT / ".env.example"
 SECRET_KEYS = {"ANTHROPIC_API_KEY", "ELEVENLABS_API_KEY", "OPENAI_API_KEY", "CLAUDE_CODE_OAUTH_TOKEN",
                "CURSOR_API_KEY", "ADMIN_PASSWORD", "WHATSAPP_TOKEN", "CHATWOOT_API_TOKEN", "META_CAPI_TOKEN",
-               "SECRET_KEY"}
+               "SECRET_KEY", "POSTGRES_PASSWORD"}
 
 
 def _secret_keys() -> set[str]:
@@ -98,7 +97,8 @@ async def lifespan(app):
     threading.Thread(target=meta_capi.sync_loop, args=(stop,), name="meta-capi", daemon=True).start()
     threading.Thread(target=loop_watchdog, args=(asyncio.get_running_loop(), threading.get_ident(), stop),
                      name="loop-watchdog", daemon=True).start()
-    yield
+    async with mcp_auth.serving():  # /mcp: AI apps reading the call data (see mcp_server.py)
+        yield
     stop.set()
 
 
@@ -115,6 +115,7 @@ app.include_router(crm_api.router)
 app.include_router(softphone_api.router)
 app.include_router(whatsapp_api.router)
 app.include_router(meta_api.router)
+app.include_router(mcp_api.router)
 
 
 # --- Authentication ---------------------------------------------------------------------------
@@ -208,19 +209,15 @@ async def require_login(request: Request, call_next):
     return await call_next(request)
 
 
+# Added after require_login, so it runs before it (the last middleware added is the outermost): /mcp and its OAuth
+# paths check their own bearer tokens, not the login cookie.
+app.add_middleware(mcp_auth.Dispatch)
+
+
 def _scope(request: Request) -> list[str] | None:
     """Agent extensions this account may see, or None for all (admins). Print pages have no account: all."""
     account = getattr(request.state, "account", None)
     return None if account is None or account["role"] == "admin" else account["agents"]
-
-
-def _scope_sql(request: Request, column: str = "agent") -> tuple[str, list[str]]:
-    agents = _scope(request)
-    if agents is None:
-        return "1=1", []
-    if not agents:
-        return "0", []
-    return f"{column} IN ({','.join('?' * len(agents))})", agents
 
 
 class LoginBody(BaseModel):
@@ -438,9 +435,11 @@ def _parse_env(path: Path) -> dict[str, str]:
 
 
 def _env_schema() -> list[dict]:
-    """Fields in .env.example order, with their section and the comment lines above them as help text."""
+    """Fields in .env.example order, with their section, the comment lines above them as help text and, for the
+    choice of an adapter, the ones there are."""
     fields, section, comments = [], "General", []
     secret_keys = _secret_keys()
+    adapters = {r.setting: r.names() for r in (crm.registry, telephony.registry)}
     for line in ENV_EXAMPLE_PATH.read_text(encoding="utf-8").splitlines():
         stripped = line.strip()
         if match := re.match(r"#\s*---\s*(.+?)\s*---", stripped):
@@ -450,7 +449,8 @@ def _env_schema() -> list[dict]:
         elif "=" in stripped:
             key, _, default = stripped.partition("=")
             fields.append({"key": key, "section": section, "help": " ".join(comments),
-                           "default": default, "secret": key in secret_keys})
+                           "default": default, "secret": key in secret_keys,
+                           "options": adapters.get(key, [])})
             comments = []
         else:
             comments = []
@@ -525,143 +525,18 @@ def put_business(body: TextBody):
 
 # --- Calls ------------------------------------------------------------------------------------
 
-STATUS_SQL = {
-    "new": "audio_path IS NULL AND NOT skip_listed(caller, called)",
-    "downloaded": "audio_path IS NOT NULL AND transcript IS NULL AND NOT skip_listed(caller, called)",
-    # Not processed because a number is in SKIP_NUMBERS (calls processed before it was added keep their status).
-    "skipped": "transcript IS NULL AND analysis IS NULL AND skip_listed(caller, called)",
-    "transcribed": "transcript IS NOT NULL AND analysis IS NULL",
-    "analyzed": "analysis IS NOT NULL",
-    "stale": "analysis IS NOT NULL AND transcribed_at > analyzed_at",
-    "error": "error IS NOT NULL",
-}
-
-# `sort` query values -> ORDER BY expressions. Prefix with "-" for descending.
-SORT_SQL = {
-    "date": "date_call",
-    "agent": "agent",
-    "customer": "customer",
-    "duration": "duration",
-    "score": SCORE_SQL,
-    "human": "(SELECT AVG(score) FROM feedback WHERE feedback.call_id = calls.id)",
-    "updated": "updated_at",
-}
-
-# Rows passed to _summary carry this column.
-SKIPPED_COL = "skip_listed(caller, called) AS skipped"
-
-
-def _summary(row) -> dict:
-    analysis = json.loads(row["analysis"]) if row["analysis"] else None
-    if row["analysis"]:
-        status = "stale" if (row["transcribed_at"] or "") > (row["analyzed_at"] or "") else "analyzed"
-    elif row["transcript"] is not None:
-        status = "transcribed"
-    elif row["skipped"]:
-        status = "skipped"
-    elif row["audio_path"]:
-        status = "downloaded"
-    else:
-        status = "new"
-    return {
-        "id": row["id"], "type": row["type"], "agent": row["agent"], "customer": row["customer"],
-        "date_call": row["date_call"], "duration": row["duration"], "filename": row["filename"],
-        "status": status, "error": row["error"],
-        "kind": kind_of(analysis) if analysis else None,
-        "score": analysis.get("overall_score") if analysis and kind_of(analysis) != "other" else None,
-        # A service call has a resolution (resolved, escalated...) where a sales call has an outcome.
-        "outcome": (analysis.get("outcome") or analysis.get("resolution_status")) if analysis else None,
-        "interest": analysis.get("customer_interest") if analysis else None,
-        "updated_at": row["updated_at"],
-    }
-
-
-def _csv(value: str) -> list[str]:
-    """Filter values passed as "a,b,c" (several choices of one filter)."""
-    return [v for v in (x.strip() for x in value.split(",")) if v]
-
-
-def _in(column: str, values: list[str]) -> str:
-    return f"{column} IN ({','.join('?' * len(values))})"
-
-
-def _length_sql(length: str) -> tuple[str | None, list[int]]:
-    """`length` is comma-separated second ranges "min-max" (max exclusive, either side may be empty), OR-ed."""
-    parts, args = [], []
-    for r in _csv(length):
-        lo, _, hi = r.partition("-")
-        cond = []
-        if lo.isdigit():
-            cond.append("duration >= ?")
-            args.append(int(lo))
-        if hi.isdigit():
-            cond.append("duration < ?")
-            args.append(int(hi))
-        if cond:
-            parts.append(f"({' AND '.join(cond)})")
-    return (f"({' OR '.join(parts)})" if parts else None), args
-
-
-OUTCOME_SQL = f"COALESCE({json_sql('outcome')}, {json_sql('resolution_status')})"
+# The filters, summaries and totals are shared with the MCP server (see queries.py).
+STATUS_SQL, SKIPPED_COL, FEEDBACK_SELECT = queries.STATUS_SQL, queries.SKIPPED_COL, queries.FEEDBACK_SELECT
+_summary, _feedback_item = queries.summary, queries.feedback_item
 
 
 @app.get("/api/calls")
 def list_calls(request: Request, agent: str = "", status: str = "", outcome: str = "", kind: str = "", q: str = "",
                since: str = "", until: str = "", length: str = "",
                min_duration: int = 0, sort: str = "-date", limit: int = 200, offset: int = 0):
-    scope, scope_args = _scope_sql(request)
-    clauses, args = [scope], list(scope_args)
-    # agent, status, outcome and length take several comma-separated values; a call matches any of them.
-    if agents := _csv(agent):
-        clauses.append(_in("agent", agents))
-        args += agents
-    if statuses := [STATUS_SQL[v] for v in _csv(status) if v in STATUS_SQL]:
-        clauses.append(f"(({') OR ('.join(statuses)}))")
-    if outcomes := _csv(outcome):
-        clauses.append(_in(OUTCOME_SQL, outcomes))
-        args += outcomes
-    if kind in ("sales", "service", "other"):
-        clauses.append(f"{KIND_SQL} = ?")
-        args.append(kind)
-    if q:
-        clauses.append("(customer ILIKE ? OR id = ? OR transcript ILIKE ?)")
-        args += [f"%{q}%", q, f"%{q}%"]
-    if since:
-        clauses.append("date_call >= ?")
-        args.append(since)
-    if until:
-        clauses.append("date_call < ?")
-        args.append(until)
-    length_sql, length_args = _length_sql(length)
-    if length_sql:
-        clauses.append(length_sql)
-        args += length_args
-    if min_duration:
-        clauses.append("duration >= ?")
-        args.append(min_duration)
-    where = " AND ".join(clauses)
-    if sort.lstrip("-") not in SORT_SQL:
-        sort = "-date"
-    desc = sort.startswith("-")
-    col = SORT_SQL[sort.lstrip("-")]
-    # Unscored/empty values always go last; newest-first breaks ties.
-    order = f"{col} IS NULL, {col} {'DESC' if desc else 'ASC'}, date_call DESC"
-    conn = db.connect()
-    total = conn.execute(f"SELECT COUNT(*) FROM calls WHERE {where}", args).fetchone()[0]
-    rows = conn.execute(f"SELECT *, {SKIPPED_COL} FROM calls WHERE {where} ORDER BY {order} LIMIT ? OFFSET ?",
-                        [*args, limit, offset]).fetchall()
-    agents = [r[0] for r in conn.execute(f"SELECT DISTINCT agent FROM calls WHERE {scope} ORDER BY agent", scope_args)]
-    # Human score = average of the scores reviewers gave the call (feedback without a score doesn't count).
-    human = {r[0]: r[1] for r in conn.execute(
-        f"SELECT call_id, AVG(score) FROM feedback WHERE score IS NOT NULL AND call_id IN ({','.join('?' * len(rows))}) "
-        "GROUP BY call_id", [r["id"] for r in rows])} if rows else {}
-    calls = []
-    for r in rows:
-        item = _summary(r)
-        avg = human.get(r["id"])
-        item["human_score"] = round(avg, 1) if avg is not None else None
-        calls.append(item)
-    return {"total": total, "calls": calls, "agents": agents}
+    return queries.list_calls(db.connect(), _scope(request), agent=agent, status=status, outcome=outcome, kind=kind,
+                              q=q, since=since, until=until, length=length, min_duration=min_duration, sort=sort,
+                              limit=limit, offset=offset)
 
 
 def _get_row(call_id: str, request: Request | None = None):
@@ -756,22 +631,6 @@ class FeedbackBody(BaseModel):
     score: int | None = None  # the reviewer's own 1-10 score, to compare with the AI's
 
 
-FEEDBACK_SELECT = f"""
-    SELECT f.id, f.call_id, f.author, u.display_name AS author_name, f.body, f.score, f.created_at, f.updated_at,
-           c.customer, c.agent, c.type, c.date_call, c.duration, {SCORE_SQL} AS ai_score
-    FROM feedback f JOIN calls c ON c.id = f.call_id LEFT JOIN users u ON u.username = f.author"""
-
-
-def _feedback_item(row) -> dict:
-    return {
-        "id": row["id"], "call_id": row["call_id"], "author": row["author"],
-        "author_name": row["author_name"] or row["author"], "body": row["body"], "score": row["score"],
-        "created_at": row["created_at"], "updated_at": row["updated_at"],
-        "call": {"id": row["call_id"], "customer": row["customer"], "agent": row["agent"], "type": row["type"],
-                 "date_call": row["date_call"], "duration": row["duration"], "score": row["ai_score"]},
-    }
-
-
 def _clean_feedback(body: FeedbackBody) -> tuple[str, int | None]:
     text = body.body.strip()
     if not text:
@@ -784,32 +643,13 @@ def _clean_feedback(body: FeedbackBody) -> tuple[str, int | None]:
 @app.get("/api/feedback")
 def list_feedback(request: Request, q: str = "", author: str = "", limit: int = 200, offset: int = 0):
     """All human feedback with the call each one is about, newest first."""
-    scope, scope_args = _scope_sql(request, "c.agent")
-    clauses, args = [scope], list(scope_args)
-    if author:
-        clauses.append("f.author = ?")
-        args.append(author)
-    if q:
-        clauses.append("(f.body ILIKE ? OR c.customer ILIKE ? OR c.id = ?)")
-        args += [f"%{q}%", f"%{q}%", q]
-    where = " AND ".join(clauses)
-    conn = db.connect()
-    total = conn.execute(f"SELECT COUNT(*) FROM feedback f JOIN calls c ON c.id = f.call_id WHERE {where}",
-                         args).fetchone()[0]
-    rows = conn.execute(f"{FEEDBACK_SELECT} WHERE {where} ORDER BY f.created_at DESC, f.id DESC LIMIT ? OFFSET ?",
-                        [*args, limit, offset]).fetchall()
-    authors = [r[0] for r in conn.execute(
-        "SELECT DISTINCT f.author FROM feedback f JOIN calls c ON c.id = f.call_id "
-        f"WHERE {scope} ORDER BY f.author", scope_args)]
-    return {"total": total, "feedback": [_feedback_item(r) for r in rows], "authors": authors}
+    return queries.list_feedback(db.connect(), _scope(request), q=q, author=author, limit=limit, offset=offset)
 
 
 @app.get("/api/calls/{call_id}/feedback")
 def get_call_feedback(call_id: str, request: Request):
     _get_row(call_id, request)
-    rows = db.connect().execute(f"{FEEDBACK_SELECT} WHERE f.call_id = ? ORDER BY f.created_at DESC, f.id DESC",
-                                (call_id,)).fetchall()
-    return [_feedback_item(r) for r in rows]
+    return queries.call_feedback(db.connect(), call_id)
 
 
 @app.post("/api/calls/{call_id}/feedback")
@@ -848,51 +688,7 @@ def delete_feedback(feedback_id: int):
 
 @app.get("/api/stats")
 def stats(request: Request, since: str = "", until: str = ""):
-    conn = db.connect()
-    scope, scope_args = _scope_sql(request)
-    # The latest call ignores the date range; everything else only counts calls in it.
-    last_call = conn.execute(f"SELECT MAX(date_call) FROM calls WHERE {scope}", scope_args).fetchone()[0]
-    if since:
-        scope += " AND date_call >= ?"
-        scope_args = [*scope_args, since]
-    if until:
-        scope += " AND date_call < ?"
-        scope_args = [*scope_args, until]
-
-    def count(where: str) -> int:
-        return conn.execute(f"SELECT COUNT(*) FROM calls WHERE {scope} AND {where}", scope_args).fetchone()[0]
-
-    score = f"{json_sql('overall_score')}::numeric"
-    agents = [dict(r) for r in conn.execute(f"""
-        SELECT agent, COUNT(*) calls, COUNT(analysis) analyzed,
-               ROUND(AVG(CASE WHEN {KIND_SQL} = 'sales' THEN {score} END), 1) avg_score,
-               COUNT(*) FILTER (WHERE {json_sql('outcome')} IN ('sale', 'appointment_or_next_step')) wins,
-               COUNT(CASE WHEN {KIND_SQL} = 'sales' THEN {score} END) scored,
-               COUNT(*) FILTER (WHERE {KIND_SQL} = 'service') service_calls,
-               ROUND(AVG(CASE WHEN {KIND_SQL} = 'service' THEN {score} END), 1) service_score,
-               ROUND(SUM(duration) / 60.0) minutes
-        FROM calls WHERE {scope} GROUP BY agent ORDER BY calls DESC""", scope_args)]
-    outcomes = [dict(r) for r in conn.execute(f"""
-        SELECT {json_sql('outcome')} outcome, COUNT(*) n FROM calls
-        WHERE {scope} AND {json_sql('outcome')} IS NOT NULL GROUP BY 1 ORDER BY n DESC""", scope_args)]
-    names = {}
-    for username, display_name, agent in conn.execute("""
-            SELECT u.username, u.display_name, ua.agent FROM user_agents ua JOIN users u USING (username)
-            ORDER BY u.role = 'agent' DESC, u.username"""):
-        names.setdefault(agent, display_name or username)  # prefer the agent's own account
-    for a in agents:
-        a["name"] = names.get(a["agent"])
-    return {
-        "total": count("1=1"),
-        "downloaded": count("audio_path IS NOT NULL"),
-        "transcribed": count("transcript IS NOT NULL"),
-        "analyzed": count("analysis IS NOT NULL"),
-        "stale": count(STATUS_SQL["stale"]),
-        "errors": count("error IS NOT NULL"),
-        "last_call": last_call,
-        "agents": agents,
-        "outcomes": outcomes,
-    }
+    return queries.stats(db.connect(), _scope(request), since, until)
 
 
 # --- Reports ----------------------------------------------------------------------------------

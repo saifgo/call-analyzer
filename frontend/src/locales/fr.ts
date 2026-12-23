@@ -10,14 +10,16 @@ import { desk } from "./fr/desk";
 import { leads } from "./fr/leads";
 import { inbound } from "./fr/inbound";
 import { lib } from "./fr/lib";
+import { mcp } from "./fr/mcp";
 import { overview } from "./fr/overview";
 import { pages } from "./fr/pages";
 import { phone } from "./fr/phone";
 import { settings } from "./fr/settings";
+import { settingsFields } from "./fr/settings-fields";
 import { shell } from "./fr/shell";
 import { ui } from "./fr/ui";
 import { users } from "./fr/users";
 import { values } from "./fr/values";
 import { wall } from "./fr/wall";
 
-export const fr = { ...agents, ...board, ...callDesk, ...calls, ...campaigns, ...common, ...components, ...crm, ...desk, ...inbound, ...leads, ...lib, ...overview, ...pages, ...phone, ...settings, ...shell, ...ui, ...users, ...values, ...wall };
+export const fr = { ...agents, ...board, ...callDesk, ...calls, ...campaigns, ...common, ...components, ...crm, ...desk, ...inbound, ...leads, ...lib, ...mcp, ...overview, ...pages, ...phone, ...settings, ...settingsFields, ...shell, ...ui, ...users, ...values, ...wall };

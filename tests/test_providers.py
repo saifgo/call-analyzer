@@ -177,5 +177,23 @@ class GoVoiceTests(unittest.TestCase):
         self.assertEqual(govoice.softphone_defaults()["prefix"], "1759_")
 
 
+class SettingsPageTests(unittest.TestCase):
+    """What the Settings page gets for each setting."""
+
+    def setUp(self):
+        from call_analyzer.web import server
+        self.fields = {f["key"]: f for f in server._env_schema()}
+
+    def test_the_crm_and_phone_system_are_picked_from_their_adapters(self):
+        self.assertLessEqual({"internal", "twenty"}, set(self.fields["CRM_PROVIDER"]["options"]))
+        self.assertIn("govoice", self.fields["TELEPHONY_PROVIDER"]["options"])
+        self.assertEqual(self.fields["CRM_BASE_URL"]["options"], [])
+
+    def test_secrets_are_masked(self):
+        shown = [k for k, f in self.fields.items()
+                 if k.endswith(("_PASSWORD", "_API_KEY", "_TOKEN", "_COOKIE", "SECRET_KEY")) and not f["secret"]]
+        self.assertEqual(shown, [])
+
+
 if __name__ == "__main__":
     unittest.main()

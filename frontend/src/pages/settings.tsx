@@ -1,21 +1,26 @@
+// Settings: every value in .env, in tabs (#settings/<tab>) laid out by lib/settings-layout.ts. Changes in all the tabs
+// are saved together.
 import {
+  ChevronRightIcon,
+  CircleAlertIcon,
   CpuIcon,
-  DownloadIcon,
-  EyeIcon,
-  EyeOffIcon,
   LogInIcon,
   MonitorSmartphoneIcon,
   RefreshCwIcon,
+  SearchIcon,
   StethoscopeIcon,
 } from "lucide-react";
 import * as React from "react";
 import { JobLog } from "@/components/job-log";
-import { MetaCapiPanel, MetaGoalSelect } from "@/components/meta-capi-panel";
-import { ChatwootInboxSelect, WhatsAppActions, whatsAppFieldShown } from "@/components/whatsapp-actions";
+import { McpAccessCard } from "@/components/mcp-access";
+import { MetaCapiPanel } from "@/components/meta-capi-panel";
 import { PageHeader } from "@/components/page-header";
+import { initialValue, settingHelp, settingLabel, SettingRow } from "@/components/setting-row";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardHeader, CardPanel, CardTitle } from "@/components/ui/card";
+import { Card, CardDescription, CardHeader, CardPanel, CardTitle } from "@/components/ui/card";
+import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "@/components/ui/collapsible";
 import {
   Dialog,
   DialogClose,
@@ -26,213 +31,30 @@ import {
   DialogPopup,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { Field, FieldDescription, FieldLabel } from "@/components/ui/field";
-import { Input } from "@/components/ui/input";
+import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "@/components/ui/input-group";
-import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Separator } from "@/components/ui/separator";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Spinner } from "@/components/ui/spinner";
-import { Switch } from "@/components/ui/switch";
 import { toastManager } from "@/components/ui/toast";
+import { WhatsAppActions } from "@/components/whatsapp-actions";
 import { api, useApi } from "@/lib/api";
 import { fmtTime } from "@/lib/format";
 import { useGoVoice } from "@/lib/govoice";
-import { getLocale, labels, t, type TKey } from "@/lib/i18n";
-import { useJob, useOnJobFinished } from "@/lib/jobs";
-import { settingsHelp as arHelp } from "@/locales/ar/settings-help";
-import { settingsHelp as frHelp } from "@/locales/fr/settings-help";
-import { href } from "@/lib/router";
-import { RUNS_ON_LABELS, STEP_NAMES, useWorkers, WORKER_STEPS } from "@/lib/workers";
-import type { SettingField, WhisperModel } from "@/lib/types";
-
-const SELECT_OPTIONS: Record<string, string[]> = {
-  ANALYSIS_BACKEND: ["claude", "cursor", "auto"],
-  ANALYZE_RUNS_ON: ["host", "agent", "auto"],
-  TRANSCRIBE_RUNS_ON: ["host", "agent", "auto"],
-  VOICE_MODEL: [
-    "superb/wav2vec2-base-superb-er",
-    "Aniemore/wav2vec2-emotion-v1-crosslingual",
-    "Lajavaness/wav2vec2-lg-xlsr-fr-speech-emotion-recognition",
-  ],
-  VOICE_RUNS_ON: ["host", "agent", "auto"],
-  CLAUDE_BACKEND: ["subscription", "api"],
-  TRANSCRIBE_PROVIDER: ["local", "elevenlabs", "openai"],
-  WHATSAPP_SEND_VIA: ["whatsapp", "chatwoot"],
-  WHISPER_DEVICE: ["auto", "cuda", "cpu"],
-  WHISPER_MODEL: ["large-v3-turbo", "large-v3", "tunisian-large-v3", "arabic-dialectal-turbo", "medium", "small"],
-};
-const SELECT_LABELS: Record<string, Record<string, string>> = {
-  ANALYZE_RUNS_ON: RUNS_ON_LABELS,
-  TRANSCRIBE_RUNS_ON: RUNS_ON_LABELS,
-  VOICE_RUNS_ON: RUNS_ON_LABELS,
-  ANALYSIS_BACKEND: labels({
-    auto: "settings.opt.analysisAuto",
-    claude: "settings.opt.claude",
-    cursor: "settings.opt.cursor",
-  }),
-  CLAUDE_BACKEND: labels({
-    api: "settings.opt.claudeApi",
-    subscription: "settings.opt.claudeSubscription",
-  }),
-  VOICE_MODEL: labels({
-    "Aniemore/wav2vec2-emotion-v1-crosslingual": "settings.opt.voiceAniemore",
-    "Lajavaness/wav2vec2-lg-xlsr-fr-speech-emotion-recognition": "settings.opt.voiceLajavaness",
-    "superb/wav2vec2-base-superb-er": "settings.opt.voiceSuperb",
-  }),
-  WHATSAPP_SEND_VIA: labels({
-    chatwoot: "settings.opt.viaChatwoot",
-    whatsapp: "settings.opt.viaWhatsApp",
-  }),
-  WHISPER_MODEL: labels({
-    "arabic-dialectal-turbo": "settings.opt.whisperArabic",
-    "large-v3": "settings.opt.whisperLarge",
-    "large-v3-turbo": "settings.opt.whisperTurbo",
-    "tunisian-large-v3": "settings.opt.whisperTunisian",
-  }),
-};
-
-// Section names as the server sends them (the "# --- Name ---" headings in .env.example).
-const SECTION_LABELS: Record<string, TKey> = {
-  Analysis: "settings.section.analysis",
-  "Call desk": "settings.section.callDesk",
-  CRM: "settings.section.crm",
-  "Conversions API (Facebook)": "settings.section.metaCapi",
-  "CRM (Twenty)": "settings.section.crmTwenty",
-  General: "settings.section.general",
-  "GoVoice (VoIP manager)": "settings.section.govoice",
-  "Ongoing mode": "settings.section.ongoing",
-  "Phone system": "settings.section.phoneSystem",
-  "Remote agents": "nav.agents",
-  Security: "settings.section.security",
-  "Sharing & hosting": "settings.section.sharing",
-  Softphone: "settings.section.softphone",
-  "Speech-to-text": "settings.section.speechToText",
-  "Voice analysis": "workers.step.voice",
-  WhatsApp: "settings.section.whatsapp",
-};
-const sectionLabel = (section: string) => (SECTION_LABELS[section] ? t(SECTION_LABELS[section]) : section);
-
-/** A setting's help: translated from src/locales/<lang>/settings-help.ts, else the English comment in .env.example. */
-function helpText(field: SettingField): string {
-  const locale = getLocale();
-  const help = locale === "fr" ? frHelp : locale === "ar" ? arHelp : null;
-  return help?.[field.key] ?? field.help;
-}
-
-/** Models that must be downloaded and converted once before use (Tunisian Whisper models, the voice emotion model):
- * says whether the selected one is installed on this server, and offers to install it. */
-function ModelNote({
-  endpoint,
-  name,
-  onInstall,
-  saved,
-  when,
-}: {
-  endpoint: string;
-  name: string;
-  onInstall: () => void;
-  saved: boolean;
-  /** When it would otherwise be installed by itself, e.g. "at the first transcription". */
-  when: string;
-}) {
-  const job = useJob();
-  const { data: models, reload } = useApi<WhisperModel[]>(endpoint);
-  useOnJobFinished(reload);
-  const model = models?.find((m) => m.name === name);
-  if (!model) return null;
-  return (
-    <div className="flex items-center justify-between gap-3 rounded-lg border bg-muted/50 px-3 py-2 text-sm">
-      <span className="text-muted-foreground">
-        {model.installed ? (
-          <>
-            <Badge variant="success">{t("settings.installed")}</Badge> {model.repo}
-          </>
-        ) : (
-          t("settings.notInstalled", { repo: model.repo, size: model.size_gb, when })
-        )}
-      </span>
-      {!model.installed && (
-        <Button disabled={!!job.state?.running} onClick={onInstall} size="sm" variant="outline">
-          <DownloadIcon aria-hidden="true" />
-          {saved ? t("settings.installNow") : t("settings.saveInstall")}
-        </Button>
-      )}
-    </div>
-  );
-}
-const BOOLEAN_KEYS = new Set(["GOVOICE_VERIFY_SSL", "AUTO_PROCESS", "SHARE_ON_LAN", "COOKIE_SECURE", "VOICE_ANALYSIS", "DESK_EARNED_BREAK", "META_CAPI_ENABLED"]);
-
-function SecretInput({ value, onChange, placeholder }: { value: string; onChange: (v: string) => void; placeholder?: string }) {
-  const [shown, setShown] = React.useState(false);
-  return (
-    <InputGroup>
-      <InputGroupInput
-        autoComplete="off"
-        className="font-mono"
-        onChange={(e) => onChange(e.target.value)}
-        placeholder={placeholder}
-        type={shown ? "text" : "password"}
-        value={value}
-      />
-      <InputGroupAddon align="inline-end">
-        <Button aria-label={shown ? t("settings.hideValue") : t("settings.showValue")} onClick={() => setShown((s) => !s)} size="icon-xs" variant="ghost">
-          {shown ? <EyeOffIcon aria-hidden="true" /> : <EyeIcon aria-hidden="true" />}
-        </Button>
-      </InputGroupAddon>
-    </InputGroup>
-  );
-}
-
-function SettingControl({
-  field,
-  value,
-  onChange,
-  refreshKey,
-}: {
-  field: SettingField;
-  value: string;
-  onChange: (v: string) => void;
-  /** Changes when the settings are saved. */
-  refreshKey: unknown;
-}) {
-  if (BOOLEAN_KEYS.has(field.key)) {
-    const effective = (value || field.default).toLowerCase() === "true";
-    return <Switch aria-label={field.key} checked={effective} onCheckedChange={(on) => onChange(on ? "true" : "false")} />;
-  }
-  if (field.key === "META_CAPI_GOAL_STAGE") return <MetaGoalSelect onChange={onChange} value={value || field.default} />;
-  if (field.key === "CHATWOOT_INBOX_ID") return <ChatwootInboxSelect onChange={onChange} refreshKey={refreshKey} value={value} />;
-  const options = SELECT_OPTIONS[field.key];
-  if (options) {
-    const all = !value || options.includes(value) ? options : [value, ...options];
-    const items = all.map((o) => ({ label: SELECT_LABELS[field.key]?.[o] ?? o, value: o }));
-    return (
-      <Select items={items} onValueChange={(v) => onChange(v as string)} value={value || field.default || options[0]}>
-        <SelectTrigger aria-label={field.key}>
-          <SelectValue />
-        </SelectTrigger>
-        <SelectPopup>
-          {items.map((i) => (
-            <SelectItem key={i.value} value={i.value}>
-              {i.label}
-            </SelectItem>
-          ))}
-        </SelectPopup>
-      </Select>
-    );
-  }
-  if (field.secret) return <SecretInput onChange={onChange} value={value} />;
-  return (
-    <Input
-      aria-label={field.key}
-      dir="auto"
-      onChange={(e) => onChange(e.target.value)}
-      placeholder={field.default}
-      type="text"
-      value={value}
-    />
-  );
-}
+import { joinList, t } from "@/lib/i18n";
+import { useJob } from "@/lib/jobs";
+import { href, type Route } from "@/lib/router";
+import {
+  RESTART_KEYS,
+  SETTINGS_TABS,
+  settingShown,
+  type SettingsPanel,
+  settingsTab,
+  type SettingsTab,
+  unplacedSections,
+} from "@/lib/settings-layout";
+import type { SettingField } from "@/lib/types";
+import { cn } from "@/lib/utils";
+import { STEP_NAMES, useWorkers, WORKER_STEPS } from "@/lib/workers";
 
 /** The agents connected right now, shown above the settings that choose between this server and agents. */
 function AgentsSummary() {
@@ -342,24 +164,104 @@ function GoVoiceCard() {
   );
 }
 
-export function SettingsPage(): React.ReactElement {
+/** A group ready to show: titles translated, keys turned into the server's fields. */
+type Group = {
+  id: string;
+  title: string;
+  description?: string;
+  fields: SettingField[];
+  advanced: SettingField[];
+  panel?: SettingsPanel;
+};
+
+/** Lowercase and without accents, so "telephonie" finds "Téléphonie". */
+const plain = (text: string) =>
+  text
+    .normalize("NFD")
+    .replace(/\p{M}/gu, "")
+    .toLowerCase();
+
+function SettingsNav({
+  active,
+  changes,
+  onPick,
+}: {
+  /** null while searching. */
+  active: string | null;
+  changes: (tab: SettingsTab) => number;
+  onPick: () => void;
+}) {
+  const { status } = useGoVoice();
+  const current = React.useRef<HTMLAnchorElement>(null);
+  // On a narrow screen the sections are a strip that scrolls sideways: keep the open one in sight.
+  React.useEffect(() => {
+    current.current?.scrollIntoView({ block: "nearest", inline: "center" });
+  }, [active]);
+  return (
+    <nav aria-label={t("settings.sections")}>
+      <ul className="flex gap-1 max-xl:-mx-4 max-xl:overflow-x-auto max-xl:px-4 max-xl:py-1 xl:flex-col">
+        {SETTINGS_TABS.map((tab) => {
+          const count = changes(tab);
+          const isActive = tab.id === active;
+          return (
+            <li className="shrink-0" key={tab.id}>
+              <a
+                aria-current={isActive ? "page" : undefined}
+                className={cn(
+                  "flex h-9 items-center gap-2 whitespace-nowrap rounded-lg px-3 text-sm outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring",
+                  isActive ? "bg-accent font-medium text-foreground" : "text-muted-foreground hover:bg-accent hover:text-foreground",
+                )}
+                href={href("settings", tab.id)}
+                onClick={onPick}
+                ref={isActive ? current : undefined}
+              >
+                <tab.icon aria-hidden="true" className="size-4 shrink-0" />
+                {t(tab.label)}
+                {tab.id === "phone" && status?.connected === false && (
+                  <span
+                    aria-label={t("settings.govoiceDown")}
+                    className="size-2 rounded-full bg-destructive"
+                    role="img"
+                    title={t("settings.govoiceDown")}
+                  />
+                )}
+                {count > 0 && (
+                  <Badge aria-label={t("settings.unsavedCount", { count })} className="ms-auto" size="sm" variant="warning">
+                    {count}
+                  </Badge>
+                )}
+              </a>
+            </li>
+          );
+        })}
+      </ul>
+    </nav>
+  );
+}
+
+export function SettingsPage({ route }: { route: Route }): React.ReactElement {
   const job = useJob();
-  const { data: fields } = useApi<SettingField[]>("/api/settings");
+  const { data: fields, error } = useApi<SettingField[]>("/api/settings");
   const [saved, setSaved] = React.useState<Record<string, string> | null>(null);
   const [values, setValues] = React.useState<Record<string, string>>({});
   const [saving, setSaving] = React.useState(false);
   const [checkOpen, setCheckOpen] = React.useState(false);
+  const [search, setSearch] = React.useState("");
   const { status: govoice } = useGoVoice();
+  const tab = settingsTab(route.param);
 
   React.useEffect(() => {
     if (fields && !saved) {
-      const v = Object.fromEntries(
-        fields.map((f) => [f.key, f.value || (SELECT_OPTIONS[f.key] ? f.default : f.value)]),
-      );
+      const v = Object.fromEntries(fields.map((f) => [f.key, initialValue(f)]));
       setSaved(v);
       setValues(v);
     }
   }, [fields, saved]);
+
+  // A tab opens at its top, not where the last one was scrolled to.
+  React.useEffect(() => {
+    window.scrollTo(0, 0);
+  }, [tab.id]);
 
   // A GoVoice login (or the server keeping the session alive) updates GOVOICE_COOKIE in .env: show the new value.
   const cookieCheckedAt = govoice?.checked_at;
@@ -373,7 +275,23 @@ export function SettingsPage(): React.ReactElement {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [cookieCheckedAt]);
 
-  const sections = React.useMemo(() => [...new Set((fields ?? []).map((f) => f.section))], [fields]);
+  const byKey = React.useMemo(() => new Map((fields ?? []).map((f) => [f.key, f])), [fields]);
+  const groups = (of: SettingsTab): Group[] => {
+    const pick = (keys: string[] = []) => keys.flatMap((key) => byKey.get(key) ?? []);
+    const placed = of.groups.map((g) => ({
+      advanced: pick(g.advanced),
+      description: g.description && t(g.description),
+      fields: pick(g.keys),
+      id: g.id,
+      panel: g.panel,
+      title: t(g.title),
+    }));
+    if (of.id !== "system") return placed;
+    const others = unplacedSections(fields ?? []);
+    return [...placed, ...others.map((o) => ({ advanced: [], fields: pick(o.keys), id: o.section, title: o.section }))];
+  };
+  const valueOf = (key: string) => (values[key] || byKey.get(key)?.default || "").toLowerCase();
+  const shown = (list: SettingField[]) => list.filter((f) => settingShown(f.key, valueOf));
   const dirtyKeys = saved ? Object.keys(values).filter((k) => values[k] !== saved[k]) : [];
   const dirty = dirtyKeys.length > 0;
 
@@ -383,7 +301,12 @@ export function SettingsPage(): React.ReactElement {
       // Only send what changed, so values the server updated meanwhile (the GoVoice cookie) aren't overwritten.
       await api("/api/settings", { body: Object.fromEntries(dirtyKeys.map((k) => [k, values[k]])), method: "PUT" });
       setSaved(values);
-      toastManager.add({ description: t("settings.usedByNextJob"), title: t("settings.saved"), type: "success" });
+      const restart = dirtyKeys.filter((k) => RESTART_KEYS.has(k)).map(settingLabel);
+      toastManager.add({
+        description: restart.length ? t("settings.restartFor", { settings: joinList(restart) }) : t("settings.usedByNextJob"),
+        title: t("settings.saved"),
+        type: "success",
+      });
       return true;
     } catch (err) {
       toastManager.add({ description: (err as Error).message, title: t("settings.couldntSave"), type: "error" });
@@ -403,6 +326,39 @@ export function SettingsPage(): React.ReactElement {
     if (await job.start(["check"])) setCheckOpen(true);
   };
 
+  const changedIn = (list: SettingField[]) => list.filter((f) => dirtyKeys.includes(f.key)).length;
+  const row = (f: SettingField) => (
+    <SettingRow
+      changed={dirtyKeys.includes(f.key)}
+      field={f}
+      key={f.key}
+      onChange={(v) => setValues((prev) => ({ ...prev, [f.key]: v }))}
+      onInstall={saveAndInstall}
+      refreshKey={saving}
+      saved={!dirty}
+      value={values[f.key] ?? ""}
+    />
+  );
+
+  // Search goes through every tab, folded and hidden settings included.
+  const words = plain(search).split(/\s+/).filter(Boolean);
+  const matches = (...texts: string[]) => {
+    const text = plain(texts.join(" "));
+    return words.every((w) => text.includes(w));
+  };
+  const results = words.length
+    ? SETTINGS_TABS.flatMap((of) =>
+        groups(of).map((g) => ({
+          fields: [...g.fields, ...g.advanced].filter((f) =>
+            matches(settingLabel(f.key), f.key, settingHelp(f), g.title, t(of.label)),
+          ),
+          group: g,
+          tab: of,
+        })),
+      ).filter((r) => r.fields.length > 0)
+    : [];
+  const aiAccessMatches = words.length > 0 && matches(t("mcp.title"), t("mcp.description"), t("mcp.tokens"));
+
   return (
     <>
       <PageHeader
@@ -416,87 +372,120 @@ export function SettingsPage(): React.ReactElement {
         title={t("nav.settings")}
       />
 
-      {!fields || !saved ? (
-        <div className="flex flex-col gap-6">
-          <Skeleton className="h-96 rounded-2xl" />
-          <Skeleton className="h-72 rounded-2xl" />
+      <div className="grid gap-6 xl:grid-cols-[14rem_minmax(0,56rem)] xl:gap-8">
+        <div className="flex min-w-0 flex-col gap-3 xl:sticky xl:top-20 xl:self-start">
+          <InputGroup>
+            <InputGroupAddon>
+              <SearchIcon aria-hidden="true" />
+            </InputGroupAddon>
+            <InputGroupInput
+              aria-label={t("settings.search")}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder={t("settings.search")}
+              type="search"
+              value={search}
+            />
+          </InputGroup>
+          <SettingsNav
+            active={words.length ? null : tab.id}
+            changes={(of) => groups(of).reduce((n, g) => n + changedIn(g.fields) + changedIn(g.advanced), 0)}
+            onPick={() => setSearch("")}
+          />
         </div>
-      ) : (
-        <div className="flex flex-col gap-6 pb-20">
-          <GoVoiceCard />
-          {sections.map((section) => (
-            <Card key={section}>
-              <CardHeader>
-                <CardTitle className="text-base">{sectionLabel(section)}</CardTitle>
-              </CardHeader>
-              <CardPanel className="flex flex-col">
-                {section === "Remote agents" && (
-                  <>
-                    <AgentsSummary />
-                    <Separator className="my-4" />
-                  </>
-                )}
-                {fields
-                  .filter((f) => f.section === section && whatsAppFieldShown(f.key, values.WHATSAPP_SEND_VIA ?? ""))
-                  .map((f, i) => (
-                    <React.Fragment key={f.key}>
-                      {i > 0 && <Separator className="my-4" />}
-                      <Field className="grid gap-x-8 gap-y-2 md:grid-cols-[minmax(0,2fr)_minmax(0,3fr)] md:items-start">
-                        <div className="flex flex-col gap-1.5">
-                          <FieldLabel className="font-mono text-xs" dir="ltr">
-                            {f.key}
-                            {values[f.key] !== saved[f.key] && (
-                              <span aria-label={t("settings.changed")} className="size-1.5 rounded-full bg-warning" />
-                            )}
-                          </FieldLabel>
-                          {f.help && <FieldDescription className="text-xs">{helpText(f)}</FieldDescription>}
-                        </div>
-                        <div className="flex min-w-0 flex-col gap-2">
-                          <SettingControl
-                            field={f}
-                            onChange={(v) => setValues((prev) => ({ ...prev, [f.key]: v }))}
-                            refreshKey={saving}
-                            value={values[f.key] ?? ""}
+
+        {error && !fields ? (
+          <Alert className="self-start" variant="error">
+            <CircleAlertIcon aria-hidden="true" />
+            <AlertTitle>{t("settings.loadFailed")}</AlertTitle>
+            <AlertDescription>{error.message}</AlertDescription>
+          </Alert>
+        ) : !fields || !saved ? (
+          <div className="flex flex-col gap-6">
+            <Skeleton className="h-72 rounded-2xl" />
+            <Skeleton className="h-72 rounded-2xl" />
+          </div>
+        ) : words.length ? (
+          <div className="@container flex min-w-0 flex-col gap-6 pb-20">
+            {results.map((r) => (
+              <Card key={`${r.tab.id}/${r.group.id}`}>
+                <CardHeader>
+                  <CardTitle className="text-base">
+                    <a
+                      className="inline-flex flex-wrap items-center gap-1 underline-offset-4 hover:underline"
+                      href={href("settings", r.tab.id)}
+                      onClick={() => setSearch("")}
+                    >
+                      <span className="text-muted-foreground">{t(r.tab.label)}</span>
+                      <ChevronRightIcon aria-hidden="true" className="size-4 text-muted-foreground rtl:rotate-180" />
+                      {r.group.title}
+                    </a>
+                  </CardTitle>
+                </CardHeader>
+                <CardPanel className="flex flex-col divide-y">{r.fields.map(row)}</CardPanel>
+              </Card>
+            ))}
+            {aiAccessMatches && <McpAccessCard />}
+            {results.length === 0 && !aiAccessMatches && (
+              <Empty className="rounded-xl border md:py-16">
+                <EmptyHeader>
+                  <EmptyMedia variant="icon">
+                    <SearchIcon />
+                  </EmptyMedia>
+                  <EmptyTitle>{t("settings.noMatch", { query: search.trim() })}</EmptyTitle>
+                  <EmptyDescription>{t("common.tryDifferentSearch")}</EmptyDescription>
+                </EmptyHeader>
+              </Empty>
+            )}
+          </div>
+        ) : (
+          <div className="@container flex min-w-0 flex-col gap-6 pb-20" key={tab.id}>
+            <div className="flex flex-col gap-1">
+              <h2 className="font-heading font-semibold text-lg">{t(tab.label)}</h2>
+              <p className="text-muted-foreground text-sm">{t(tab.description)}</p>
+            </div>
+            {tab.id === "phone" && <GoVoiceCard />}
+            {tab.id === "ai-access" && <McpAccessCard />}
+            {groups(tab).map((g) => {
+              const main = shown(g.fields);
+              const advanced = shown(g.advanced);
+              return (
+                <Card key={g.id}>
+                  <CardHeader>
+                    <CardTitle className="text-base">{g.title}</CardTitle>
+                    {g.description && <CardDescription>{g.description}</CardDescription>}
+                  </CardHeader>
+                  <CardPanel className="flex flex-col gap-4">
+                    {g.panel === "agents" && <AgentsSummary />}
+                    <div className="flex flex-col divide-y">{main.map(row)}</div>
+                    {advanced.length > 0 && (
+                      <Collapsible className="border-t pt-3">
+                        <CollapsibleTrigger className="group flex cursor-pointer items-center gap-1.5 rounded-md py-1 pe-2 font-medium text-muted-foreground text-sm outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring">
+                          <ChevronRightIcon
+                            aria-hidden="true"
+                            className="size-4 transition-transform group-data-panel-open:rotate-90 rtl:rotate-180 rtl:group-data-panel-open:rotate-90"
                           />
-                          {f.key === "WHISPER_MODEL" && (
-                            <ModelNote
-                              endpoint="/api/whisper-models"
-                              name={values[f.key] ?? ""}
-                              onInstall={() => saveAndInstall("install-model")}
-                              saved={!dirty}
-                              when={t("settings.whenTranscription")}
-                            />
+                          {t("settings.advanced")}
+                          <span className="font-normal text-xs">({advanced.length})</span>
+                          {changedIn(advanced) > 0 && (
+                            <Badge size="sm" variant="warning">
+                              {t("settings.changed")}
+                            </Badge>
                           )}
-                          {f.key === "VOICE_MODEL" && (
-                            <ModelNote
-                              endpoint="/api/voice-models"
-                              name={values[f.key] || f.default}
-                              onInstall={() => saveAndInstall("install-voice-model")}
-                              saved={!dirty}
-                              when={t("settings.whenVoice")}
-                            />
-                          )}
-                        </div>
-                      </Field>
-                    </React.Fragment>
-                  ))}
-                {section === "Conversions API (Facebook)" && (
-                  <>
-                    <Separator className="my-4" />
-                    <MetaCapiPanel refreshKey={saving} />
-                  </>
-                )}
-                {section === "WhatsApp" && (
-                  <>
-                    <Separator className="my-4" />
-                    <WhatsAppActions refreshKey={saving} />
-                  </>
-                )}
-              </CardPanel>
-            </Card>
-          ))}
-        </div>
-      )}
+                        </CollapsibleTrigger>
+                        <CollapsiblePanel>
+                          <div className="flex flex-col divide-y px-1 pt-4 pb-1">{advanced.map(row)}</div>
+                        </CollapsiblePanel>
+                      </Collapsible>
+                    )}
+                    {g.panel === "metaCapi" && <MetaCapiPanel refreshKey={saving} />}
+                    {g.panel === "whatsApp" && <WhatsAppActions refreshKey={saving} />}
+                  </CardPanel>
+                </Card>
+              );
+            })}
+          </div>
+        )}
+      </div>
 
       {dirty && (
         <div className="pointer-events-none sticky bottom-4 z-10 -mt-20 flex justify-center">

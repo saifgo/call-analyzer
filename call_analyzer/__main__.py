@@ -378,6 +378,8 @@ def cmd_ui(args):
     import uvicorn
 
     port = args.port or settings.ui_port
+    from . import mcp_auth
+    mcp_auth.local_port = port  # the address AI apps reach /mcp at, when there's no PUBLIC_URL
     url = f"http://127.0.0.1:{port}"
     print(f"Call Analyzer UI running at {url}  (Ctrl+C to stop)")
     host = args.host or "127.0.0.1"
@@ -394,6 +396,46 @@ def cmd_agent(args):
     """Run this PC as a remote agent: it does the transcription / analysis the hosted server asks for."""
     from . import agent
     agent.main(args)
+
+
+def cmd_mcp(args):
+    """The MCP server over stdio, for an AI app on this machine (it starts this command itself); or turn AI access on
+    or off (the switch on Settings → AI access)."""
+    from . import mcp_auth
+    if args.action in ("on", "off"):
+        mcp_auth.set_enabled(args.action == "on")
+    if args.action != "serve":
+        print(f"AI access (MCP) is {'on' if mcp_auth.is_enabled() else 'off'}.")
+        return
+    from .mcp_server import run_stdio
+    run_stdio()
+
+
+def cmd_mcp_token(args):
+    from . import mcp_auth
+    if args.action == "add":
+        if not args.username:
+            sys.exit("Give the admin account the token acts as: mcp-token add <username> [--label ...]")
+        try:
+            found = mcp_auth.create_api_token(args.username, args.label or "")
+        except ValueError as exc:
+            sys.exit(f"Error: {exc}")
+        print(f"Token (shown once, keep it secret): {found['token']}")
+        print(f"MCP address: {found['url']}   header:  Authorization: Bearer <token>")
+    elif args.action == "list":
+        access = mcp_auth.list_access()
+        print(f"MCP address: {access['url']}   OAuth sign-in: {'on' if access['oauth'] else 'off (needs HTTPS)'}")
+        for t in access["tokens"]:
+            print(f"  token #{t['id']}  {t['label'] or '-'}  as {t['username']}  created {t['created_at']}  "
+                  f"last used {t['last_used_at'] or 'never'}")
+        for a in access["apps"]:
+            print(f"  app {a['name']}  as {a['username']}  since {a['created_at']}  (grant {a['grant_id']})")
+        if not access["tokens"] and not access["apps"]:
+            print("  No tokens or signed-in apps.")
+    else:  # revoke
+        if not args.username or not args.username.isdigit():
+            sys.exit("Give the token number from `mcp-token list`: mcp-token revoke <number>")
+        print("Revoked." if mcp_auth.revoke_api_token(int(args.username)) else "No such token.")
 
 
 def cmd_user(args):
@@ -533,6 +575,15 @@ def main():
     cp.add_argument("--replace", action="store_true", help="Overwrite a PostgreSQL database that already has data")
     cp.add_argument("--dry-run", action="store_true", help="Only check every value fits; write nothing")
     cp.set_defaults(fn=cmd_db_copy)
+    mc = sub.add_parser("mcp", help="MCP server over stdio, for an AI app on this machine to read the calls and analyses; "
+                                    "or turn AI access on | off | status")
+    mc.add_argument("action", nargs="?", default="serve", choices=["serve", "on", "off", "status"])
+    mc.set_defaults(fn=cmd_mcp)
+    mt = sub.add_parser("mcp-token", help="API tokens for AI apps reading /mcp over HTTP: add <admin> | list | revoke <n>")
+    mt.add_argument("action", choices=["add", "list", "revoke"])
+    mt.add_argument("username", nargs="?", help="add: the admin account the token acts as; revoke: the token number")
+    mt.add_argument("--label", help="add: what the token is for, e.g. Cursor on my laptop")
+    mt.set_defaults(fn=cmd_mcp_token)
     show = sub.add_parser("show", help="Show transcript + feedback for one call")
     show.add_argument("id")
     show.set_defaults(fn=cmd_show)

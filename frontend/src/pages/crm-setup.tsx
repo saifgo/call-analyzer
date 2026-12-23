@@ -443,7 +443,7 @@ function TwentyImportCard({ local, onImported }: { local: boolean; onImported: (
             <CircleAlertIcon aria-hidden="true" />
             <AlertDescription className="flex flex-wrap items-center gap-3">
               {t("crm.importNotConfigured")}
-              <Button render={<a href={href("settings")} />} size="sm" variant="outline">
+              <Button render={<a href={href("settings", "crm")} />} size="sm" variant="outline">
                 {t("common.openSettings")}
               </Button>
             </AlertDescription>
@@ -515,7 +515,7 @@ export function CrmSetupPage(): React.ReactElement {
               <EmptyDescription>{t("crm.notLocalHint")}</EmptyDescription>
             </EmptyHeader>
             <EmptyContent>
-              <Button render={<a href={href("settings")} />} variant="outline">
+              <Button render={<a href={href("settings", "crm")} />} variant="outline">
                 {t("common.openSettings")}
               </Button>
             </EmptyContent>

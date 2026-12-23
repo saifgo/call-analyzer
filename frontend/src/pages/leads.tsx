@@ -128,7 +128,7 @@ export function LeadsPage({ route }: { route: Route }): React.ReactElement {
             <EmptyDescription>{t("leads.crmNotConnectedHint")}</EmptyDescription>
           </EmptyHeader>
           <EmptyContent>
-            <Button render={<a href={href("settings")} />} variant="outline">
+            <Button render={<a href={href("settings", "crm")} />} variant="outline">
               {t("common.openSettings")}
             </Button>
           </EmptyContent>

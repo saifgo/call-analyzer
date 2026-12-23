@@ -92,7 +92,10 @@ Opens http://127.0.0.1:8765 in your browser and asks you to sign in:
   the two.
 - **Business context**: edit `context/business.md`.
 - **Remote agents**: PCs that do the transcription/analysis for a hosted server; see [Remote agents](#remote-agents).
-- **Settings**: edit every `.env` value (cookie, models, backends) and run a setup check.
+- **Settings**: edit every `.env` value and run a setup check. It's in tabs (Phone, Call desk, CRM, WhatsApp, Facebook
+  ads, Call processing, AI access, System) with a search over all of them; rarely changed settings are under
+  **Advanced**. The tabs are laid out in `frontend/src/lib/settings-layout.ts`; a setting added to `.env.example` but
+  not there shows at the end of System.
   Turn on **Ongoing mode** (`AUTO_PROCESS`) and, while the UI runs, it fetches new calls from GoVoice every
   `AUTO_PROCESS_MINUTES` (5) and downloads, transcribes and analyzes them. Runs show up on the Pipeline page.
   List numbers in `SKIP_NUMBERS` (comma-separated, e.g. your agents' own phones called through the VoIP) and
@@ -176,7 +179,7 @@ The interface is built with React and [coss ui](https://coss.com/ui), with light
   Includes a link to the recording on GoVoice (and the share link, when network sharing is on).
 - **HTML with audio**: one file with the recording built in. Send it by WhatsApp or email; it opens in any browser, even offline.
 - **Share link**: a private link to a review page with an audio player; can be revoked. Links only work on this
-  PC unless `SHARE_ON_LAN=true` (Settings → Sharing, then restart the UI). Other computers can then open
+  PC unless `SHARE_ON_LAN=true` (Settings → System, then restart the UI). Other computers can then open
   `/share/...` links and nothing else; the UI, settings and cookie stay local-only.
 
 The UI only listens on your own machine (127.0.0.1) unless `SHARE_ON_LAN=true`. It runs one job at a time,
@@ -240,7 +243,7 @@ password isn't typed in: the server fetches it from GoVoice's account API with t
 each time the agent opens the app, so a SIP password changed in GoVoice is picked up. If GoVoice refuses the login,
 the agent's phone says so and the account password has to be entered again in Users. The SIP username comes
 from GoVoice too (e.g. `1759512535_100`; GoVoice sends both Caesar-shifted and the app shifts them back like GoVoice's web phone does). Phones set up before this used `SOFTPHONE_USER_PREFIX` + extension (taken
-from `GOVOICE_RECORDINGS_DIR` when empty) until they are saved again. The other settings are in Settings > Softphone.
+from `GOVOICE_RECORDINGS_DIR` when empty) until they are saved again. The other settings are in Settings > Phone.
 
 - The microphone only works over **HTTPS** (or on `localhost`), so serve the app over HTTPS when it's hosted.
 - Only one tab registers the phone. Other tabs say so, and take over when that tab closes.
@@ -289,7 +292,7 @@ who knows them, a callback planned, and how many times they called before withou
 
 ### Facebook lead stages (Conversions API)
 
-Settings > Conversions API (Facebook) sends the CRM stage each Facebook lead reaches to Meta. This is Meta's
+Settings > Facebook ads sends the CRM stage each Facebook lead reaches to Meta. This is Meta's
 "Conversions API for CRM" (Conversion Leads), so lead ads can optimize for leads who sign up, not just fill in the form.
 
 - **What is sent**: every `META_CAPI_SYNC_MINUTES`, the opportunities the CRM changed since the last run. Each stage a
@@ -473,7 +476,7 @@ task queue (transcribe / analyze)  <-- HTTPS --   Claude with the PC's login
 calls, reports, UI                                 (the agent only connects out: no open ports, any router)
 ```
 
-**Choose where each step runs** in Settings → *Remote agents* (or on the **Remote agents** page):
+**Choose where each step runs** in Settings → *Call processing* (or on the **Remote agents** page):
 
 | `TRANSCRIBE_RUNS_ON` / `ANALYZE_RUNS_ON` | |
 |---|---|
@@ -571,6 +574,48 @@ Pipeline jobs work the same as before: they wait for the agents and show their p
 cancels the calls the job queued. When a run includes both steps, a transcript is analyzed as soon as it arrives.
 Ongoing mode (`AUTO_PROCESS`) also uses agents.
 
+## AI access (MCP)
+
+Any AI app that speaks [MCP](https://modelcontextprotocol.io) (Claude Code, Claude Desktop, claude.ai, ChatGPT, Cursor,
+VS Code, n8n...) can read the calls and analyze them in your own AI session: transcripts, the AI's analyses and score
+cards, human feedback, coaching reports and call desk KPIs. It is **read-only**: no tool calls anyone, changes a call or
+starts a job, and the call data is read in read-only database transactions.
+
+**It is off until an admin turns it on**: the **Allow AI apps** switch in **Settings → AI access** (or
+`python -m call_analyzer mcp on` / `off` / `status`). While off, every app is refused, over HTTP and stdio alike;
+tokens and signed-in apps are kept for when it's turned back on.
+
+Tools: `get_stats`, `list_calls`, `get_call`, `get_transcript`, `search_transcripts`, `get_agent_profile`,
+`score_trends`, `collect_findings` (every objection / mistake / missed opportunity / tip across calls), `list_feedback`,
+`list_reports`, `get_report`, `get_business_context`, `list_campaigns`, `get_desk_kpis`, `get_desk_insights`.
+Prompts (slash commands in most apps): `weekly_coaching_review`, `compare_agents`, `objection_playbook`,
+`why_calls_fail`.
+
+**On this PC** (stdio, no sign-in; the app starts the server itself):
+
+```powershell
+claude mcp add call-analyzer -- C:\path\to\call-analyzer\.venv\Scripts\python.exe -m call_analyzer mcp
+```
+
+For Claude Desktop, Cursor and the like, the same command goes in their MCP settings (`command`: the venv's
+`python.exe`, `args`: `["-m", "call_analyzer", "mcp"]`, `cwd`: the project folder).
+
+**Over HTTP**, local or hosted: the web interface serves MCP at `/mcp` (`http://localhost:8765/mcp`, or
+`https://<your domain>/mcp` with `PUBLIC_URL` set). Only admin accounts can give apps access; see **Settings → AI access**.
+
+- *Apps with connectors* (claude.ai, Claude Desktop, ChatGPT): add a custom connector with the `/mcp` address. The app
+  opens a page of Call Analyzer where an admin logs in and clicks **Allow**. Needs HTTPS (`PUBLIC_URL`), or localhost.
+  Signed-in apps are listed on the Settings page and can be signed out there.
+- *Apps that take a token* (Claude Code, Cursor, n8n...): click **Get a token** in Settings → AI access (it shows
+  the token once, with the settings to paste into Claude Code, an `mcpServers` config file or any other app), or
+  `python -m call_analyzer mcp-token add <admin>` (`list`, `revoke <n>`), and send it as `Authorization: Bearer <token>`:
+
+  ```powershell
+  claude mcp add --transport http call-analyzer https://calls.example.com/mcp --header "Authorization: Bearer ca_mcp_..."
+  ```
+
+Tokens stop working when their account is no longer an admin. Every tool call is logged with the account it was made as.
+
 ## Command line
 
 ```powershell
@@ -590,6 +635,7 @@ Ongoing mode (`AUTO_PROCESS`) also uses agents.
 
 .venv\Scripts\python -m call_analyzer stats         # progress + avg score per agent
 .venv\Scripts\python -m call_analyzer show 15711    # transcript + feedback for one call
+.venv\Scripts\python -m call_analyzer mcp           # MCP server over stdio, for AI apps (see AI access)
 ```
 
 Filters on every command: `--since`, `--until`, `--agent 102`, `--min-duration 30` (default: skip calls under

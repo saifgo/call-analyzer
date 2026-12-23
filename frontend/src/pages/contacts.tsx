@@ -165,7 +165,7 @@ function NotLocal({ setup, error }: { setup: CrmSetup | undefined; error: Error 
         <EmptyDescription>{t("crm.notLocalHint")}</EmptyDescription>
       </EmptyHeader>
       <EmptyContent>
-        <Button render={<a href={href("settings")} />} variant="outline">
+        <Button render={<a href={href("settings", "crm")} />} variant="outline">
           {t("common.openSettings")}
         </Button>
       </EmptyContent>

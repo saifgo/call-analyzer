@@ -8,6 +8,7 @@ import { GoVoiceProvider } from "@/lib/govoice";
 import { JobProvider } from "@/lib/jobs";
 import { MeProvider, useMe } from "@/lib/me";
 import { useRoute } from "@/lib/router";
+import { settingsTab } from "@/lib/settings-layout";
 import { InboundProvider } from "@/lib/inbound";
 import { SoftphoneProvider } from "@/lib/softphone";
 import { WorkersProvider } from "@/lib/workers";
@@ -70,7 +71,8 @@ function Pages() {
       page = <BusinessPage />;
       break;
     case "settings":
-      page = <SettingsPage />;
+      page = <SettingsPage route={route} />;
+      crumb = route.param ? t(settingsTab(route.param).label) : null;
       break;
     case "users":
       page = <UsersPage />;
