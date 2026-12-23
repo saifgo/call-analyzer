@@ -23,10 +23,10 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Redirect
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from .. import auth, crm, db, desk_stats, operations, telephony, workers
+from .. import auth, crm, db, desk_stats, meta_capi, operations, telephony, workers
 from ..analyze import KIND_SQL, SCORE_SQL, json_sql, kind_of
 from ..config import ENV_PATH, ROOT, settings
-from . import crm_api, operations_api, softphone_api, whatsapp_api, workers_api
+from . import crm_api, meta_api, operations_api, softphone_api, whatsapp_api, workers_api
 from .export import audio_data_uri, render_call_page, render_report_page
 
 # Built from frontend/ (npm run build); see frontend/README.md.
@@ -37,7 +37,8 @@ mimetypes.add_type("text/javascript", ".js")
 mimetypes.add_type("application/wasm", ".wasm")
 ENV_EXAMPLE_PATH = ROOT / ".env.example"
 SECRET_KEYS = {"ANTHROPIC_API_KEY", "ELEVENLABS_API_KEY", "OPENAI_API_KEY", "CLAUDE_CODE_OAUTH_TOKEN",
-               "CURSOR_API_KEY", "ADMIN_PASSWORD", "WHATSAPP_TOKEN", "SECRET_KEY"}
+               "CURSOR_API_KEY", "ADMIN_PASSWORD", "WHATSAPP_TOKEN", "CHATWOOT_API_TOKEN", "META_CAPI_TOKEN",
+               "SECRET_KEY"}
 
 
 def _secret_keys() -> set[str]:
@@ -94,6 +95,7 @@ async def lifespan(app):
     threading.Thread(target=telephony.keepalive_loop, args=(stop,), daemon=True).start()
     threading.Thread(target=auto_process_loop, args=(stop,), daemon=True).start()
     threading.Thread(target=workers_api.janitor_loop, args=(stop,), daemon=True).start()
+    threading.Thread(target=meta_capi.sync_loop, args=(stop,), name="meta-capi", daemon=True).start()
     threading.Thread(target=loop_watchdog, args=(asyncio.get_running_loop(), threading.get_ident(), stop),
                      name="loop-watchdog", daemon=True).start()
     yield
@@ -112,6 +114,7 @@ app.include_router(operations_api.router)
 app.include_router(crm_api.router)
 app.include_router(softphone_api.router)
 app.include_router(whatsapp_api.router)
+app.include_router(meta_api.router)
 
 
 # --- Authentication ---------------------------------------------------------------------------

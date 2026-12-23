@@ -217,6 +217,23 @@ class InternalCrm(CrmAdapter):
             cursor = f"{rows[-1]['created_at']}|{rows[-1]['id']}" if more else None
             return self._leads(conn, rows), cursor
 
+    def changed_opportunities(self, since: str, limit: int,
+                              after: str | None = None) -> tuple[list[dict], str | None]:
+        """Keyset paging on (updated_at, id): the cursor is the last one's "updated_at|id"."""
+        sql, args = f"{self._OPP_SQL} WHERE o.updated_at >= ?", [since]
+        if after:
+            updated, _, last_id = after.partition("|")
+            sql += " AND (o.updated_at > ? OR (o.updated_at = ? AND o.id > ?))"
+            args += [updated, updated, last_id]
+        sql += " ORDER BY o.updated_at, o.id LIMIT ?"
+        args.append(limit + 1)
+        with _db() as conn:
+            rows = conn.execute(sql, args).fetchall()
+            more = len(rows) > limit
+            rows = rows[:limit]
+            cursor = f"{rows[-1]['updated_at']}|{rows[-1]['id']}" if more else None
+            return self._leads(conn, rows), cursor
+
     def get_opportunity(self, opportunity_id: str) -> dict:
         with _db() as conn:
             row = conn.execute(f"{self._OPP_SQL} WHERE o.id = ?", (opportunity_id,)).fetchone()

@@ -44,6 +44,16 @@ export const settingsHelp: Record<string, string> = {
   CRM_API_KEY:
     "Dans Twenty : Settings > APIs & Webhooks > créer une clé API. Laissez vide pour désactiver l'onglet CRM.",
   CRM_VERIFY_SSL: "Mettez false si le CRM utilise un certificat auto-signé.",
+  WHATSAPP_SEND_VIA:
+    "Par où passent les messages WhatsApp du poste d'appel. chatwoot : la boîte WhatsApp de votre Chatwoot, pour que chaque message et la réponse du client soient dans la même conversation Chatwoot. whatsapp : directement par l'API WhatsApp Cloud de Meta. Les actions rapides ci-dessous restent les mêmes quand vous changez, tant que les deux utilisent le même compte WhatsApp Business.",
+  CHATWOOT_BASE_URL:
+    "L'adresse de votre Chatwoot, par ex. https://chat.example.com",
+  CHATWOOT_API_TOKEN:
+    "Dans Chatwoot : votre photo (en bas à gauche) > Paramètres du profil > Jeton d'accès. Les messages apparaissent comme envoyés par cet utilisateur, qui doit être administrateur ou agent de la boîte.",
+  CHATWOOT_ACCOUNT_ID:
+    "Le numéro dans l'adresse de Chatwoot après /accounts/, par ex. 1 dans https://chat.example.com/app/accounts/1/dashboard",
+  CHATWOOT_INBOX_ID:
+    "La boîte WhatsApp depuis laquelle envoyer. Vide : la boîte WhatsApp du compte, s'il n'en a qu'une.",
   WHATSAPP_TOKEN:
     "API WhatsApp Cloud, pour les actions rapides du poste d'appel (grille tarifaire, comment déposer… : configurez-les ci-dessous une fois ces champs remplis). Depuis le tableau de bord d'application Meta > WhatsApp > API Setup. Utilisez le jeton d'accès permanent d'un utilisateur système (Business Settings > System users) avec whatsapp_business_messaging et whatsapp_business_management : le jeton temporaire affiché sur API Setup expire au bout d'un jour.",
   WHATSAPP_PHONE_NUMBER_ID:
@@ -95,4 +105,19 @@ export const settingsHelp: Record<string, string> = {
   SESSION_DAYS: "Durée d'une connexion, en jours.",
   ADMIN_USERNAME:
     "Ce compte est créé au démarrage s'il n'existe pas encore. Ajoutez-en d'autres avec : python -m call_analyzer user add <nom>",
+  META_CAPI_ENABLED:
+    "true = envoyer à Meta l'étape du CRM atteinte par chaque lead Facebook (En discussion, Compte créé, Actif, Rejeté…), pour qu'il apprenne quelles publicités à formulaire amènent des marchands qui s'inscrivent et en trouve d'autres. Toutes les quelques minutes, chaque étape une seule fois. Les leads sans identifiant de lead Meta ne sont jamais envoyés. Prend effet sans redémarrage.",
+  META_CAPI_DATASET_ID:
+    "Le jeu de données (pixel) qui reçoit les événements : Gestionnaire d'événements > Sources de données > l'ID du jeu de données. Configurez-le pour les leads (Paramètres > Prospects de conversion / CRM) pour que Meta utilise les étapes pour vos publicités à formulaire.",
+  META_CAPI_TOKEN:
+    "Jeton d'accès de l'API Conversions : Gestionnaire d'événements > le jeu de données > Paramètres > API Conversions > Générer un jeton d'accès.",
+  META_CAPI_GOAL_STAGE:
+    "L'étape qui fait un bon lead. Choisissez la même que l'étape à optimiser dans le Gestionnaire d'événements. Un lead qui la dépasse directement (par exemple vers une étape plus loin) reçoit aussi cet événement, pour que Meta le compte quand même.",
+  META_CAPI_LOST_STAGES: "Les étapes qui signifient que le lead est perdu, séparées par des virgules : jamais comptées comme au-delà de l'objectif.",
+  META_CAPI_LEAD_ID_FIELD:
+    "Le champ de contact qui contient l'identifiant de lead Meta (« l:1234567890123456 » ou juste les chiffres), rempli quand le lead arrive du formulaire Facebook.",
+  META_CAPI_TEST_EVENT_CODE:
+    "Gestionnaire d'événements > le jeu de données > Tester les événements affiche un code (ex. TEST12345). Tant qu'il est renseigné, les événements s'y affichent et ne comptent pas : remplissez-le pour vérifier, videz-le pour passer en réel.",
+  META_CAPI_SYNC_MINUTES: "Minutes entre deux envois.",
+  META_CAPI_API_VERSION: "Version de l'API Graph.",
 };

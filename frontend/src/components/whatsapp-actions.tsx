@@ -1,5 +1,5 @@
 // Settings > WhatsApp: the call desk's quick actions, each an approved template sent in one click.
-import { ArrowDownIcon, ArrowUpIcon, CircleAlertIcon, FileTextIcon, PencilIcon, PlusIcon, RefreshCwIcon, Trash2Icon } from "lucide-react";
+import { ArrowDownIcon, ArrowUpIcon, CircleAlertIcon, FileTextIcon, PencilIcon, PlugZapIcon, PlusIcon, RefreshCwIcon, Trash2Icon } from "lucide-react";
 import * as React from "react";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
@@ -13,7 +13,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { toastManager } from "@/components/ui/toast";
 import { api, useApi } from "@/lib/api";
 import { textDir } from "@/lib/bidi";
-import type { WaAction, WaActions, WaTemplate } from "@/lib/types";
+import type { WaAction, WaActions, WaInbox, WaTemplate, WaVia } from "@/lib/types";
 import { t } from "@/lib/i18n";
 
 const FIXED = "text:";
@@ -26,12 +26,82 @@ function variableLabel(v: string): string {
   return t(parts[0] === "header" ? "whatsapp.var.title" : "whatsapp.var.message", { v: `{{${parts[1]}}}` });
 }
 
+/** The settings only one of the two ways of sending uses: the other's are hidden. */
+export function whatsAppFieldShown(key: string, via: string): boolean {
+  if (key.startsWith("CHATWOOT_")) return via === "chatwoot";
+  if (key.startsWith("WHATSAPP_") && key !== "WHATSAPP_SEND_VIA") return via !== "chatwoot";
+  return true;
+}
+
+const AUTO = "";
+
+/** CHATWOOT_INBOX_ID: one of Chatwoot's WhatsApp inboxes, listed once its address, token and account are saved. */
+export function ChatwootInboxSelect({
+  value,
+  onChange,
+  refreshKey,
+}: {
+  value: string;
+  onChange: (v: string) => void;
+  refreshKey: unknown;
+}) {
+  const { data, error } = useApi<{ configured: boolean; inboxes: WaInbox[] }>("/api/whatsapp/inboxes", [refreshKey]);
+  const inboxes = data?.inboxes ?? [];
+  const items = [
+    { label: t("whatsapp.inboxAuto"), value: AUTO },
+    ...inboxes.map((i) => ({ label: i.phone_number ? `${i.name} · ${i.phone_number}` : i.name, value: String(i.id) })),
+  ];
+  if (value && !items.some((i) => i.value === value)) items.push({ label: `#${value}`, value });
+  return (
+    <>
+      <Select items={items} onValueChange={(v) => onChange(v as string)} value={value}>
+        <SelectTrigger aria-label="CHATWOOT_INBOX_ID">
+          <SelectValue />
+        </SelectTrigger>
+        <SelectPopup>
+          {items.map((i) => (
+            <SelectItem key={i.value} value={i.value}>
+              <span dir="auto">{i.label}</span>
+            </SelectItem>
+          ))}
+        </SelectPopup>
+      </Select>
+      {error ? (
+        <p className="text-destructive-foreground text-xs">{error.message}</p>
+      ) : data && !data.configured ? (
+        <p className="text-muted-foreground text-xs">{t("whatsapp.inboxAfterSave")}</p>
+      ) : data && inboxes.length === 0 ? (
+        <p className="text-warning-foreground text-xs">{t("whatsapp.noInbox")}</p>
+      ) : null}
+    </>
+  );
+}
+
 /** `refreshKey`: reloaded when it changes, e.g. after the settings above are saved. */
 export function WhatsAppActions({ refreshKey }: { refreshKey: unknown }) {
   const { data, reload } = useApi<WaActions>("/api/whatsapp/actions", [refreshKey]);
   const [editing, setEditing] = React.useState<WaAction | "new" | null>(null);
+  const [checking, setChecking] = React.useState(false);
 
   if (!data) return <Skeleton className="h-24 rounded-xl" />;
+
+  const check = async () => {
+    setChecking(true);
+    try {
+      const res = await api<{ via: WaVia; name: string; number: string; templates: number }>("/api/whatsapp/check", {
+        method: "POST",
+      });
+      toastManager.add({
+        description: t("whatsapp.checkedTemplates", { count: res.templates }),
+        title: t("whatsapp.checked", { name: [res.name, res.number].filter(Boolean).join(" · ") }),
+        type: res.templates ? "success" : "warning",
+      });
+    } catch (err) {
+      toastManager.add({ description: (err as Error).message, title: t("whatsapp.checkFailed"), type: "error" });
+    } finally {
+      setChecking(false);
+    }
+  };
 
   const move = async (index: number, by: number) => {
     const ids = data.actions.map((a) => a.id);
@@ -49,16 +119,25 @@ export function WhatsAppActions({ refreshKey }: { refreshKey: unknown }) {
     <div className="flex flex-col gap-3 rounded-xl border bg-muted/32 p-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-col gap-0.5">
-          <span className="font-medium text-sm">{t("whatsapp.quickActions")}</span>
+          <span className="flex items-center gap-2 font-medium text-sm">
+            {t("whatsapp.quickActions")}
+            <Badge variant="outline">{t(data.via === "chatwoot" ? "whatsapp.viaChatwoot" : "whatsapp.viaCloud")}</Badge>
+          </span>
           <span className="text-muted-foreground text-xs">{t("whatsapp.quickActionsHint")}</span>
         </div>
-        <Button disabled={!data.configured} onClick={() => setEditing("new")} size="sm" variant="outline">
-          <PlusIcon aria-hidden="true" />
-          {t("whatsapp.add")}
-        </Button>
+        <div className="flex flex-wrap gap-2">
+          <Button disabled={!data.configured} loading={checking} onClick={check} size="sm" variant="ghost">
+            <PlugZapIcon aria-hidden="true" />
+            {t("metaCapi.check")}
+          </Button>
+          <Button disabled={!data.configured} onClick={() => setEditing("new")} size="sm" variant="outline">
+            <PlusIcon aria-hidden="true" />
+            {t("whatsapp.add")}
+          </Button>
+        </div>
       </div>
       {!data.configured ? (
-        <p className="text-muted-foreground text-sm">{t("whatsapp.notConfigured")}</p>
+        <p className="text-muted-foreground text-sm">{t(data.via === "chatwoot" ? "whatsapp.notConfiguredChatwoot" : "whatsapp.notConfigured")}</p>
       ) : data.actions.length === 0 ? (
         <p className="text-muted-foreground text-sm">{t("whatsapp.none")}</p>
       ) : (

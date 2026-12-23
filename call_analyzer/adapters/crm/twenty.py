@@ -225,6 +225,24 @@ class TwentyCrm(CrmAdapter):
                 break
         return [self._lead(rec) for rec in records], cursor
 
+    def changed_opportunities(self, since: str, limit: int,
+                              after: str | None = None) -> tuple[list[dict], str | None]:
+        params = {"filter": f"updatedAt[gte]:{since}", "depth": 1, "limit": min(limit, LEADS_PAGE),
+                  "order_by": "updatedAt[AscNullsLast]"}
+        if after:
+            params["starting_after"] = after
+        page, info = self._get_page("opportunities", params)
+        leads = []
+        for rec in page:
+            lead = self._lead(rec)
+            if lead["contact"] is not None:
+                # Twenty returns a person's custom fields next to the built-in ones: hand over the plain values.
+                raw = rec.get("pointOfContact") or {}
+                lead["contact"]["fields"] = {k: v for k, v in raw.items() if isinstance(v, (str, int, float, bool))}
+            leads.append(lead)
+        cursor = info.get("endCursor") if info.get("hasNextPage") and page else None
+        return leads, cursor
+
     def get_opportunity(self, opportunity_id: str) -> dict:
         body = self._get_json(f"opportunities/{opportunity_id}", {"depth": 1})
         rec = next(iter((body.get("data") or {}).values()), None)
