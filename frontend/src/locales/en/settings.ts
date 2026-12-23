@@ -41,6 +41,8 @@ export const settings = {
   "settings.tab.processingHint": "How recordings are transcribed and analyzed, and on which machine.",
   "settings.tab.aiAccess": "AI access",
   "settings.tab.aiAccessHint": "Let AI apps read your call data.",
+  "settings.tab.backup": "Backup",
+  "settings.tab.backupHint": "Download all your data as one file.",
   "settings.tab.system": "System",
   "settings.tab.systemHint": "How people reach the app, sign-in and the database.",
   "settings.section.softphoneHint": "Each account's extension and GoVoice login are set on the Users page.",

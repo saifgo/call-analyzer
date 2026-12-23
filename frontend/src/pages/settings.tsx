@@ -11,6 +11,7 @@ import {
   StethoscopeIcon,
 } from "lucide-react";
 import * as React from "react";
+import { BackupCard } from "@/components/backup-panel";
 import { JobLog } from "@/components/job-log";
 import { McpAccessCard } from "@/components/mcp-access";
 import { MetaCapiPanel } from "@/components/meta-capi-panel";
@@ -358,6 +359,7 @@ export function SettingsPage({ route }: { route: Route }): React.ReactElement {
       ).filter((r) => r.fields.length > 0)
     : [];
   const aiAccessMatches = words.length > 0 && matches(t("mcp.title"), t("mcp.description"), t("mcp.tokens"));
+  const backupMatches = words.length > 0 && matches(t("backup.title"), t("backup.description"), t("backup.includeAudio"));
 
   return (
     <>
@@ -425,7 +427,8 @@ export function SettingsPage({ route }: { route: Route }): React.ReactElement {
               </Card>
             ))}
             {aiAccessMatches && <McpAccessCard />}
-            {results.length === 0 && !aiAccessMatches && (
+            {backupMatches && <BackupCard />}
+            {results.length === 0 && !aiAccessMatches && !backupMatches && (
               <Empty className="rounded-xl border md:py-16">
                 <EmptyHeader>
                   <EmptyMedia variant="icon">
@@ -445,6 +448,7 @@ export function SettingsPage({ route }: { route: Route }): React.ReactElement {
             </div>
             {tab.id === "phone" && <GoVoiceCard />}
             {tab.id === "ai-access" && <McpAccessCard />}
+            {tab.id === "backup" && <BackupCard />}
             {groups(tab).map((g) => {
               const main = shown(g.fields);
               const advanced = shown(g.advanced);
